@@ -13,6 +13,10 @@
 - [model getter 不能调用依赖 Vue setup 上下文的 API](doc/model-getter-no-setup-api.md) —— 新增或修改
   `src/services/model/**`、`src/services/source/**` 的 `.ts`，并写 `useI18n` / `inject` / `getCurrentInstance` /
   `useRouter` / `useRoute` / `useStore`
+- [下拉框创建与跳转动作放扩展插槽，不作为选项](doc/select-action-extension.md) ——
+  Select 中新增添加 / 新建 / 跳转动作，或用特殊选项值和 change 回调触发操作
+- [同族工具箱单据复用入口，不重复展示子方式](doc/toolbox-sibling-entry.md) —— 新增工具箱单据，同族页面已有方式切换且
+  `toolboxMenuList.ts` 已有代表入口和 `bind`
 - [单据详情与提单入口对齐并复用同族展示](doc/ticket-detail-entry-alignment.md) —— 新增或修改
   `ticket-center/common/ticket-detail/components/task-info/com-factory/**`，涉及 `backupinfo` 或目标规格展示
 - [validate 失败走 reject，不 resolve `false`](doc/validate-failure-contract.md) —— 用到 `DbForm` / `EditableTable` 的

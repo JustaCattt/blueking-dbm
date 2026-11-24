@@ -126,3 +126,19 @@ export const mergeDiskSpace = (params: {
     target_clusters: number[];
   }[];
 }) => http.post<MysqlMergeDiskSpaceModel[]>('/apis/mysql/toolbox/mysql_disk_space/', params);
+
+// 按库表范围下发异构迁移的整份 TSpider 建表 SQL 生成任务，返回 root_id 与制品库相对路径。
+export function getDtsSchemaSql(params: {
+  cluster_id: number;
+  created_by: string; // 下发任务当时的时间，格式 YYYY-MM-DD HH:mm:ss
+  db_patterns: string[];
+  ignore_dbs: string[];
+  ignore_tables: string[];
+  table_patterns: string[];
+  target_cluster_id: number;
+}) {
+  return http.post<{
+    file_path: string;
+    root_id: string;
+  }>(`/apis/mysql/bizs/${window.PROJECT_CONFIG.BIZ_ID}/dts/schema_sql/`, params);
+}
