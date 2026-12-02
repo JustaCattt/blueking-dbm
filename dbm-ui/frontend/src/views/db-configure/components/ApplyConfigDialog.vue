@@ -100,6 +100,7 @@
 </template>
 
 <script setup lang="ts">
+  import { Message } from 'bkui-vue';
   import { useI18n } from 'vue-i18n';
 
   import { type ParameterConfigItem, pushLevelConfig } from '@services/source/configs';
@@ -110,8 +111,6 @@
 
   import type { RuntimeConfig } from '@views/db-configure/components/runtime-config';
   import RuntimeValue from '@views/db-configure/components/RuntimeValue.vue';
-
-  import { messageSuccess } from '@utils';
 
   interface Props {
     bkBizId: number | string;
@@ -130,6 +129,7 @@
   const isShow = defineModel<boolean>('isShow', { default: false });
 
   const { t } = useI18n();
+  const router = useRouter();
   const userProfile = useUserProfile();
   const submitting = ref(false);
 
@@ -149,14 +149,26 @@
     }
     submitting.value = true;
     try {
-      await pushLevelConfig({
+      const { root_id: rootId } = await pushLevelConfig({
         bk_biz_id: props.bkBizId,
         cluster_id: props.clusterId,
         conf_file: props.confFile,
         conf_type: props.confType,
         created_by: userProfile.username,
       });
-      messageSuccess(t('任务提交成功'));
+      const { href } = router.resolve({
+        name: 'taskHistoryDetail',
+        params: { root_id: rootId },
+      });
+      Message({
+        delay: 6000,
+        dismissable: false,
+        message: h('div', { style: 'width: 100%; display: flex; justify-content: space-between;' }, [
+          h('span', {}, t('任务提交成功')),
+          h('a', { href, target: '_blank' }, t('查看详情')),
+        ]),
+        theme: 'success',
+      });
       isShow.value = false;
       emit('success');
     } finally {

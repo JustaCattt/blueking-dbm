@@ -13,15 +13,15 @@
 
 <template>
   <Component
-    :is="readonly ? 'span' : 'button'"
+    :is="isReadonly ? 'span' : 'button'"
     class="param-runtime-value"
     :class="{
-      'param-runtime-value-has-value': hasValues && !readonly,
-      'param-runtime-value-inconsistent': comparison === 'inconsistent' && !readonly,
-      'param-runtime-value-readonly': readonly,
+      'param-runtime-value-has-value': hasValues && !isReadonly,
+      'param-runtime-value-inconsistent': comparison === 'inconsistent' && !isReadonly,
+      'param-runtime-value-readonly': isReadonly,
     }"
-    :type="readonly ? undefined : 'button'"
-    @click="!readonly && emit('click')">
+    :type="isReadonly ? undefined : 'button'"
+    @click="!isReadonly && emit('click')">
     <span
       v-bk-tooltips="{ content: tooltip, allowHTML: false, disabled: !tooltip }"
       class="param-runtime-value-text">
@@ -57,6 +57,8 @@
   const { t } = useI18n();
   const collator = new Intl.Collator(undefined, { numeric: true });
   const comparison = computed(() => props.runtime?.comparison ?? 'unknown');
+  // 一致态无需点开逐实例详情，按只读形态渲染（不可点击、无 hover 态）
+  const isReadonly = computed(() => props.readonly || comparison.value === 'consistent');
   const values = computed(() =>
     [...(props.runtime?.values ?? [])].sort((left, right) => {
       const leftNumber = Number(left);
