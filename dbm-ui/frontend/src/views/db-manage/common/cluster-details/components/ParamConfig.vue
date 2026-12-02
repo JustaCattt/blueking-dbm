@@ -60,6 +60,7 @@
             </template>
           </BkAlert>
           <ParamTable
+            :can-apply="tab.can_apply"
             :cluster-id="cluster.id"
             :cluster-type="cluster.cluster_type"
             :conf-type="tab.conf_type"
