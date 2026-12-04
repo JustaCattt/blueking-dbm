@@ -17,6 +17,7 @@ export * from './calcTextWidth';
 export * from './charRelate';
 export * from './checkCommunityController';
 export * from './checkDbConsole';
+export * from './checkDbEnabled';
 export * from './classes';
 export * from './compareVersions';
 export * from './convertStorageUnits';
