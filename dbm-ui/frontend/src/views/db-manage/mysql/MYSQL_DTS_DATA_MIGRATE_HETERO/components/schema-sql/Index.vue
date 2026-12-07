@@ -152,19 +152,25 @@
 </template>
 <script setup lang="ts">
   import InfoBox from 'bkui-vue/lib/info-box';
+  import dayjs from 'dayjs';
   import * as monaco from 'monaco-editor';
   import { useI18n } from 'vue-i18n';
 
   import { getDtsSchemaSql } from '@services/source/mysqlToolbox';
+  import { createBkrepoAccessToken, getFileContent } from '@services/source/storage';
+  import { getTaskflowDetails } from '@services/source/taskflow';
 
-  import { markPageChanged } from '@utils';
+  import { downloadUrl, generateBkRepoDownloadUrl, markPageChanged } from '@utils';
+
+  import { useTimeoutPoll } from '@vueuse/core';
 
   import { parseSchemaSql, type SchemaTable } from '../../schemaSql';
 
   interface Props {
     focusMissing?: boolean;
     readonly?: boolean;
-    requestParams?: ServiceParameters<typeof getDtsSchemaSql>;
+    // created_by 由组件在每次调用时注入（调用当时的时间），不由业务页面传入。
+    requestParams?: Omit<ServiceParameters<typeof getDtsSchemaSql>, 'created_by'>;
     sourceDomain?: string;
     sql: string;
     targetDomain?: string;
@@ -193,6 +199,8 @@
   const error = ref('');
   const loading = ref(false);
   const loadFailed = ref(false);
+  const filePath = ref('');
+  let rootId = '';
   let original = '';
   let requestVersion = 0;
   let editor: monaco.editor.IStandaloneCodeEditor | undefined;
@@ -229,7 +237,7 @@
   };
 
   const handleClose = () => {
-    requestVersion += 1;
+    stopPolling();
     disposeEditor();
     isShow.value = false;
     // 首次获取未确定时丢弃草稿；失败态保留，单元格提供重新获取。
@@ -259,13 +267,82 @@
     handleClose();
   };
 
-  const handleDownload = () => {
-    const url = URL.createObjectURL(new Blob([draft.value], { type: 'application/sql;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'migrate.sql';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const handleFail = (version: number) => {
+    if (version !== requestVersion || !isShow.value) return;
+    loadFailed.value = true;
+    error.value = t('加载失败');
+    emits('status', 'error');
+    loading.value = false;
+  };
+
+  // content 为 sql 语句，path 为制品库相对路径（与入参 file_path 同值），url 为绝对路径。
+  const fetchSchemaFile = async (version: number) => {
+    try {
+      const result = await getFileContent({ file_path: filePath.value });
+      if (version !== requestVersion || !isShow.value) return;
+      if (!parseSchemaSql(result.content).length) throw new Error('empty schema');
+      filePath.value = result.path;
+      draft.value = result.content;
+      original = result.content;
+      editor?.setValue(result.content);
+      emits('status', 'idle');
+      loading.value = false;
+    } catch {
+      handleFail(version);
+    }
+  };
+
+  // 下发一次 schema_sql 任务，随后用 root_id 轮询任务状态。
+  const startSchemaTask = async (version: number) => {
+    if (!props.requestParams) return;
+    try {
+      const result = await getDtsSchemaSql({
+        ...props.requestParams,
+        created_by: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+      });
+      if (version !== requestVersion || !isShow.value) return;
+      if (!result.root_id || !result.file_path) throw new Error('invalid schema task');
+      rootId = result.root_id;
+      filePath.value = result.file_path;
+      resume();
+    } catch {
+      handleFail(version);
+    }
+  };
+
+  const fetchTaskStatus = async () => {
+    const version = requestVersion;
+    try {
+      const data = await getTaskflowDetails({ rootId });
+      if (version !== requestVersion || !isShow.value) return;
+      if (data.flow_info.status === 'FINISHED') {
+        pause();
+        fetchSchemaFile(version);
+      } else if (['FAILED', 'REVOKED'].includes(data.flow_info.status)) {
+        pause();
+        handleFail(version);
+      }
+    } catch {
+      // 单次状态查询失败继续轮询，错误由请求层提示。
+    }
+  };
+
+  const { pause, resume } = useTimeoutPoll(fetchTaskStatus, 2000, { immediate: false });
+
+  const stopPolling = () => {
+    requestVersion += 1;
+    pause();
+    filePath.value = '';
+    rootId = '';
+  };
+
+  const handleDownload = async () => {
+    try {
+      const tokenResult = await createBkrepoAccessToken({ file_path: filePath.value });
+      downloadUrl(generateBkRepoDownloadUrl(tokenResult));
+    } catch {
+      error.value = t('下载失败');
+    }
   };
 
   const handleUpload = async (event: Event) => {
@@ -285,8 +362,11 @@
       return;
     }
     if (!(await confirmDiscard(t('替换当前 SQL 文件？'))) || version !== requestVersion) return;
+    stopPolling();
     error.value = '';
     loadFailed.value = false;
+    loading.value = false;
+    emits('status', 'idle');
     draft.value = sql;
     editor?.setValue(sql);
   };
@@ -295,13 +375,14 @@
     [isShow, editorContainerRef],
     async ([show, container]) => {
       if (!show) {
-        requestVersion += 1;
+        stopPolling();
         disposeEditor();
         return;
       }
       // 侧滑延迟挂载内容，等容器出现后再初始化编辑器和获取 SQL。
       if (!container) return;
-      const version = ++requestVersion;
+      stopPolling();
+      const version = requestVersion;
       search.value = '';
       activeLine.value = undefined;
       error.value = '';
@@ -339,24 +420,7 @@
       if (!props.sql && !props.readonly && props.requestParams) {
         loading.value = true;
         emits('status', 'loading');
-        try {
-          const result = await getDtsSchemaSql(props.requestParams);
-          if (version !== requestVersion || !isShow.value) return;
-          if (!parseSchemaSql(result.sql).length) throw new Error('empty schema');
-          draft.value = result.sql;
-          original = result.sql;
-          editor?.setValue(result.sql);
-          emits('status', 'idle');
-        } catch {
-          if (version !== requestVersion || !isShow.value) return;
-          loadFailed.value = true;
-          error.value = t('加载失败');
-          emits('status', 'error');
-        } finally {
-          if (version === requestVersion) loading.value = false;
-        }
-      } else {
-        loading.value = false;
+        startSchemaTask(version);
       }
       if (props.focusMissing && missingTables.value[0]) handleLocate(missingTables.value[0]);
     },
@@ -364,7 +428,7 @@
   );
 
   onBeforeUnmount(() => {
-    requestVersion += 1;
+    stopPolling();
     disposeEditor();
   });
 </script>
