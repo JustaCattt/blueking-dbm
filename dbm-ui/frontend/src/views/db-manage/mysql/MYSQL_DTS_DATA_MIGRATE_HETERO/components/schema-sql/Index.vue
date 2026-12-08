@@ -37,7 +37,7 @@
       <BkLoading
         class="schema-sql-loading"
         color="#2f3036"
-        :loading="loading">
+        :loading="loading || saving">
         <div class="schema-sql-body">
           <div class="schema-sql-list">
             <div class="schema-sql-list-header">{{ t('表清单') }}</div>
@@ -161,6 +161,7 @@
         <BkButton
           class="w-88"
           :disabled="!canConfirm"
+          :loading="saving"
           theme="primary"
           @click="handleConfirm">
           {{ t('确定') }}
@@ -187,12 +188,14 @@
 
   import { DBTypes } from '@common/const';
 
+  import { createBkrepoHeaders, createBkrepoUploadUrl, createXhrUpload } from '@components/db-upload/utils/bkrepo';
+
   import MessageList, {
     type IMessageList,
   } from '@views/db-manage/common/sql-execute/mysql-execute-objects/components/components/render-sql/components/editor/MessageList.vue';
   import SyntaxError from '@views/db-manage/common/sql-execute/mysql-execute-objects/components/components/render-sql/components/manual-input/components/SyntaxError.vue';
 
-  import { downloadUrl, generateBkRepoDownloadUrl, markPageChanged } from '@utils';
+  import { downloadUrl, generateBkRepoDownloadUrl, markPageChanged, random } from '@utils';
 
   import { useTimeoutPoll } from '@vueuse/core';
 
@@ -203,13 +206,14 @@
     readonly?: boolean;
     // created_by 由组件在每次调用时注入（调用当时的时间），不由业务页面传入。
     requestParams?: Omit<ServiceParameters<typeof getDtsSchemaSql>, 'created_by'>;
+    schemaFilePath?: string;
     sourceDomain?: string;
     sql: string;
     targetDomain?: string;
   }
 
   type Emits = {
-    (e: 'confirm', sql: string): void;
+    (e: 'confirm', sql: string, filePath: string): void;
     (e: 'status', status: 'loading' | 'error' | 'idle'): void;
   };
 
@@ -217,6 +221,7 @@
     focusMissing: false,
     readonly: false,
     requestParams: undefined,
+    schemaFilePath: '',
     sourceDomain: '',
     targetDomain: '',
   });
@@ -231,6 +236,7 @@
   const activeLine = ref<number>();
   const error = ref('');
   const loading = ref(false);
+  const saving = ref(false);
   const loadFailed = ref(false);
   const filePath = ref('');
   const grammarChecking = ref(false);
@@ -247,7 +253,7 @@
   const parsedTables = computed(() => parseSchemaSql(draft.value));
   const missingTables = computed(() => parsedTables.value.filter((table) => !table.shardKey));
   const confirmButtonTips = computed(() => {
-    if (loading.value || grammarChecking.value) return t('加载中');
+    if (loading.value || saving.value || grammarChecking.value) return t('加载中');
     if (loadFailed.value) return t('加载失败');
     if (!parsedTables.value.length) return t('文件中未识别到 CREATE TABLE 语句，请检查后再上传');
     if (grammarFailed.value || grammarPassed.value === false) return t('语法检测失败');
@@ -288,7 +294,7 @@
   };
 
   const handleGrammarCheck = async () => {
-    if (loading.value || grammarChecking.value || !draft.value.trim()) return;
+    if (loading.value || saving.value || grammarChecking.value || !draft.value.trim()) return;
     resetGrammarCheck();
     const version = grammarVersion;
     const params = new FormData();
@@ -321,6 +327,11 @@
   };
 
   watch(draft, resetGrammarCheck, { flush: 'sync' });
+  watch(
+    saving,
+    (value) => editor?.updateOptions({ readOnly: props.readonly || value }),
+    { flush: 'sync' },
+  );
 
   const disposeEditor = () => {
     resetGrammarCheck();
@@ -333,6 +344,7 @@
 
   const handleClose = () => {
     stopPolling();
+    filePath.value = '';
     disposeEditor();
     isShow.value = false;
     // 首次获取未确定时丢弃草稿；失败态保留，单元格提供重新获取。
@@ -351,6 +363,7 @@
     });
 
   const handleBeforeClose = async () => {
+    if (saving.value) return false;
     if (!props.readonly && draft.value !== original && !(await confirmDiscard(t('放弃本次修改？')))) return false;
     return true;
   };
@@ -359,11 +372,44 @@
     if (await sidesliderRef.value!.beforeClose()) handleClose();
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!canConfirm.value) return;
-    emits('confirm', draft.value);
-    markPageChanged();
-    handleClose();
+    const version = requestVersion;
+    const sql = draft.value;
+    // 旧单据只有 SQL 原文时补建文件；已有路径始终覆盖原文件，不更换任务文件名。
+    const path =
+      filePath.value.replace(/^\/+/, '') || `mysql/dts_schema/${window.PROJECT_CONFIG.BIZ_ID}/${random()}_schema.sql`;
+    const needsSave = sql !== original || !filePath.value;
+    saving.value = true;
+    error.value = '';
+    try {
+      if (needsSave) {
+        const file = new File([sql], path.slice(path.lastIndexOf('/') + 1), { type: 'application/sql' });
+        const url = await createBkrepoUploadUrl(`/${path}`);
+        if (version !== requestVersion || !isShow.value) return;
+        await new Promise<void>((resolve, reject) => {
+          createXhrUpload({
+            headers: createBkrepoHeaders(),
+            onError: reject,
+            onProgress: () => {},
+            onSuccess: () => resolve(),
+            rawFile: file,
+            url,
+          });
+        });
+      }
+      if (version !== requestVersion || !isShow.value) return;
+      filePath.value = path;
+      original = sql;
+      emits('confirm', sql, path);
+      markPageChanged();
+      saving.value = false;
+      handleClose();
+    } catch {
+      if (version === requestVersion && isShow.value) error.value = t('SQL 文件上传失败，请重试');
+    } finally {
+      if (version === requestVersion) saving.value = false;
+    }
   };
 
   const handleFail = (version: number) => {
@@ -431,7 +477,6 @@
   const stopPolling = () => {
     requestVersion += 1;
     pause();
-    filePath.value = '';
     rootId = '';
   };
 
@@ -448,7 +493,7 @@
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file) return;
+    if (!file || saving.value) return;
     if (!/\.sql$/i.test(file.name)) {
       error.value = t('请上传 .sql 文件');
       return;
@@ -483,6 +528,8 @@
       if (!container) return;
       stopPolling();
       resetGrammarCheck();
+      filePath.value = props.schemaFilePath;
+      saving.value = false;
       const version = requestVersion;
       search.value = '';
       activeLine.value = undefined;

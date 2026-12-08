@@ -40,6 +40,7 @@ export interface DtsDataMigrateHetero extends DetailBase {
       worker: { count: number; label_names: string[]; labels: string[]; spec_id: number };
     };
     target_schema_sql: string;
+    task: { full_load: { engine: 'builtin' }; schema_file_path: string };
   }[];
   recycle_hosts: boolean;
   specs?: DetailSpecs;

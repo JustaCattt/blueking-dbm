@@ -96,6 +96,7 @@
     v-if="selectedRow"
     v-model:is-show="showSql"
     readonly
+    :schema-file-path="selectedRow.schema_file_path"
     :source-domain="selectedRow.source_domain"
     :sql="selectedRow.target_schema_sql"
     :target-domain="selectedRow.target_domain" />
@@ -124,6 +125,7 @@
     ignore_tables: string[];
     label_names: string[];
     row_key: number;
+    schema_file_path: string;
     source_domain: string;
     spec_name: string;
     spider_mnt: string;
@@ -160,6 +162,7 @@
         ignore_tables: source.sync_scope.ignore_tables || [],
         label_names: info.resource_spec?.worker?.label_names || [],
         row_key: index,
+        schema_file_path: info.task?.schema_file_path || '',
         source_domain: details.clusters?.[source.cluster_id]?.immute_domain || '--',
         spec_name: details.specs?.[info.resource_spec?.worker?.spec_id]?.name || '',
         spider_mnt: target.spider_mnt,

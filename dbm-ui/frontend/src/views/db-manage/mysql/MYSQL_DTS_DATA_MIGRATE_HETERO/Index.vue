@@ -164,6 +164,7 @@
     v-model:is-show="showSql"
     :focus-missing="focusMissing"
     :request-params="getSchemaParams(editingRow)"
+    :schema-file-path="editingRow.schema_file_path"
     :source-domain="editingRow.source_cluster.master_domain"
     :sql="editingRow.target_schema_sql"
     :target-domain="editingRow.target_cluster.master_domain"
@@ -207,6 +208,7 @@
     ignore_db_list: string[];
     ignore_table_list: string[];
     labels: ComponentProps<typeof ResourceTagColumn>['modelValue'];
+    schema_file_path: string;
     schema_scope: string;
     schema_status: 'idle' | 'loading' | 'error';
     source_cluster: TendbhaModel;
@@ -249,6 +251,7 @@
       ignore_db_list: data.ignore_db_list || [],
       ignore_table_list: data.ignore_table_list || [],
       labels: data.labels || [],
+      schema_file_path: data.schema_file_path || '',
       schema_scope: '',
       schema_status: 'idle',
       source_cluster: new TendbhaModel(data.source_cluster as ConstructorParameters<typeof TendbhaModel>[0]),
@@ -288,7 +291,8 @@
     {
       message: t('该行尚未获取目标表结构，请重新获取'),
       trigger: 'blur',
-      validator: (sql: string) => parseSchemaSql(sql || '').length > 0,
+      validator: (sql: string, { rowData }: { rowData: RowData }) =>
+        parseSchemaSql(sql || '').length > 0 && !!rowData.schema_file_path,
     },
     {
       message: t('存在缺 shardkey 的表，请确认目标表结构'),
@@ -310,8 +314,9 @@
     focusMissing.value = locateMissing;
     showSql.value = true;
   };
-  const handleConfirmSql = (sql: string) => {
+  const handleConfirmSql = (sql: string, filePath: string) => {
     if (!editingRow.value) return;
+    editingRow.value.schema_file_path = filePath;
     editingRow.value.target_schema_sql = sql;
     editingRow.value.schema_scope = scopeKey(editingRow.value);
   };
@@ -325,7 +330,7 @@
       formData.tableData.forEach((row) => {
         const scope = scopeKey(row);
         if (row.schema_scope === scope) return;
-        Object.assign(row, { schema_scope: scope, schema_status: 'idle', target_schema_sql: '' });
+        Object.assign(row, { schema_file_path: '', schema_scope: scope, schema_status: 'idle', target_schema_sql: '' });
         if (editingRow.value === row) showSql.value = false;
       });
       if (editingRow.value && !formData.tableData.includes(editingRow.value)) showSql.value = false;
@@ -384,6 +389,7 @@
             id: Number(id),
             value: info.resource_spec.worker.label_names?.[index] || '',
           })) as RowData['labels'],
+          schema_file_path: info.task?.schema_file_path || '',
           source_cluster: {
             ...sourceSnapshot,
             id: source.cluster_id,
@@ -439,6 +445,7 @@
       };
       resource_spec: { worker: { count: number; label_names: string[]; labels: string[]; spec_id: number } };
       target_schema_sql: string;
+      task: { full_load: { engine: 'builtin' }; schema_file_path: string };
     }[];
     recycle_hosts: boolean;
     task: { on_duplicate: 'error' | 'replace' | 'ignore'; task_mode: 'all' };
@@ -502,6 +509,7 @@
               },
             },
             target_schema_sql: row.target_schema_sql,
+            task: { full_load: { engine: 'builtin' }, schema_file_path: row.schema_file_path.replace(/^\/+/, '') },
           })),
           recycle_hosts: snapshot.recycleHosts,
           task: { on_duplicate: snapshot.conflictHandle, task_mode: 'all' },
