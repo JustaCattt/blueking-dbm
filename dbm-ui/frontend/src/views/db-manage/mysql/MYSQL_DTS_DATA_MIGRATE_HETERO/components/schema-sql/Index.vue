@@ -12,6 +12,7 @@
 -->
 <template>
   <DbSideslider
+    ref="sideslider"
     :before-close="handleBeforeClose"
     class="schema-sql-sideslider"
     :is-show="isShow"
@@ -128,23 +129,46 @@
             <div
               ref="editorContainer"
               class="schema-sql-editor" />
+            <MessageList
+              v-if="grammarMessages"
+              class="schema-sql-check-result"
+              :data="grammarMessages"
+              @goto-line="handleGotoLine" />
+            <SyntaxError
+              v-if="grammarFailed"
+              class="schema-sql-check-result" />
+            <div class="schema-sql-footer-action">
+              <BkButton
+                v-bk-tooltips="{ content: t('请输入 SQL 语句'), disabled: !!draft.trim() }"
+                :disabled="loading || !draft.trim()"
+                :loading="grammarChecking"
+                size="small"
+                theme="primary"
+                @click="handleGrammarCheck">
+                <DbIcon type="right-shape" />
+                <span class="ml-4">{{ t('语法检测') }}</span>
+              </BkButton>
+            </div>
           </div>
         </div>
       </BkLoading>
     </div>
     <template #footer>
-      <BkButton
+      <span
         v-if="!readonly"
-        v-bk-tooltips="{ content: t('没有可确认的修改'), disabled: canConfirm }"
-        class="w-88 mr-8"
-        :disabled="!canConfirm"
-        theme="primary"
-        @click="handleConfirm">
-        {{ t('确定') }}
-      </BkButton>
+        v-bk-tooltips="{ content: confirmButtonTips || '', disabled: canConfirm }"
+        class="schema-sql-confirm-action mr-8">
+        <BkButton
+          class="w-88"
+          :disabled="!canConfirm"
+          theme="primary"
+          @click="handleConfirm">
+          {{ t('确定') }}
+        </BkButton>
+      </span>
       <BkButton
         class="w-88"
-        @click="handleClose">
+        @click="handleCancelClick">
         {{ readonly ? t('关闭') : t('取消') }}
       </BkButton>
     </template>
@@ -156,9 +180,17 @@
   import * as monaco from 'monaco-editor';
   import { useI18n } from 'vue-i18n';
 
+  import { grammarCheck } from '@services/source/mysqlSqlImport';
   import { getDtsSchemaSql } from '@services/source/mysqlToolbox';
   import { createBkrepoAccessToken, getFileContent } from '@services/source/storage';
   import { getTaskflowDetails } from '@services/source/taskflow';
+
+  import { DBTypes } from '@common/const';
+
+  import MessageList, {
+    type IMessageList,
+  } from '@views/db-manage/common/sql-execute/mysql-execute-objects/components/components/render-sql/components/editor/MessageList.vue';
+  import SyntaxError from '@views/db-manage/common/sql-execute/mysql-execute-objects/components/components/render-sql/components/manual-input/components/SyntaxError.vue';
 
   import { downloadUrl, generateBkRepoDownloadUrl, markPageChanged } from '@utils';
 
@@ -191,6 +223,7 @@
   const emits = defineEmits<Emits>();
   const isShow = defineModel<boolean>('isShow', { default: false });
   const { t } = useI18n();
+  const sidesliderRef = useTemplateRef('sideslider');
   const editorContainerRef = useTemplateRef('editorContainer');
   const fileRef = useTemplateRef('file');
   const draft = ref('');
@@ -200,6 +233,11 @@
   const loading = ref(false);
   const loadFailed = ref(false);
   const filePath = ref('');
+  const grammarChecking = ref(false);
+  const grammarFailed = ref(false);
+  const grammarPassed = ref<boolean>();
+  const grammarMessages = ref<IMessageList>();
+  let grammarVersion = 0;
   let rootId = '';
   let original = '';
   let requestVersion = 0;
@@ -208,10 +246,15 @@
 
   const parsedTables = computed(() => parseSchemaSql(draft.value));
   const missingTables = computed(() => parsedTables.value.filter((table) => !table.shardKey));
-  const canConfirm = computed(
-    () =>
-      !loading.value && !loadFailed.value && parsedTables.value.length > 0 && (!props.sql || draft.value !== props.sql),
-  );
+  const confirmButtonTips = computed(() => {
+    if (loading.value || grammarChecking.value) return t('加载中');
+    if (loadFailed.value) return t('加载失败');
+    if (!parsedTables.value.length) return t('文件中未识别到 CREATE TABLE 语句，请检查后再上传');
+    if (grammarFailed.value || grammarPassed.value === false) return t('语法检测失败');
+    if (grammarPassed.value === undefined) return t('先执行语法检测');
+    return false;
+  });
+  const canConfirm = computed(() => !confirmButtonTips.value);
   const groupedTables = computed(() => {
     const result: Record<string, SchemaTable[]> = Object.create(null);
     parsedTables.value.forEach((table) => {
@@ -228,7 +271,59 @@
     editor?.focus();
   };
 
+  const handleGotoLine = (line: number) => {
+    const model = editor?.getModel();
+    if (!model || !Number.isInteger(line) || line < 1 || line > model.getLineCount()) return;
+    editor?.revealLineInCenter(line);
+    editor?.setPosition({ column: 1, lineNumber: line });
+    editor?.focus();
+  };
+
+  const resetGrammarCheck = () => {
+    grammarVersion += 1;
+    grammarChecking.value = false;
+    grammarFailed.value = false;
+    grammarPassed.value = undefined;
+    grammarMessages.value = undefined;
+  };
+
+  const handleGrammarCheck = async () => {
+    if (loading.value || grammarChecking.value || !draft.value.trim()) return;
+    resetGrammarCheck();
+    const version = grammarVersion;
+    const params = new FormData();
+    params.append('sql_content', draft.value);
+    params.append('cluster_type', DBTypes.TENDBCLUSTER);
+    params.append(
+      'execute_objects',
+      JSON.stringify([
+        {
+          dbnames: [...new Set(parsedTables.value.map((table) => table.db).filter(Boolean))],
+          ignore_dbnames: [],
+          line_id: 1,
+          sql_files: ['/'],
+        },
+      ]),
+    );
+    grammarChecking.value = true;
+    try {
+      const data = await grammarCheck(params);
+      if (version !== grammarVersion || !isShow.value) return;
+      const [result] = Object.values(data);
+      if (!result) throw new Error('empty grammar check result');
+      grammarPassed.value = !result.isError;
+      grammarMessages.value = result.messageList;
+    } catch {
+      if (version === grammarVersion && isShow.value) grammarFailed.value = true;
+    } finally {
+      if (version === grammarVersion) grammarChecking.value = false;
+    }
+  };
+
+  watch(draft, resetGrammarCheck, { flush: 'sync' });
+
   const disposeEditor = () => {
+    resetGrammarCheck();
     editorSubscription?.dispose();
     const model = editor?.getModel();
     editor?.dispose();
@@ -258,6 +353,10 @@
   const handleBeforeClose = async () => {
     if (!props.readonly && draft.value !== original && !(await confirmDiscard(t('放弃本次修改？')))) return false;
     return true;
+  };
+
+  const handleCancelClick = async () => {
+    if (await sidesliderRef.value!.beforeClose()) handleClose();
   };
 
   const handleConfirm = () => {
@@ -363,6 +462,7 @@
     }
     if (!(await confirmDiscard(t('替换当前 SQL 文件？'))) || version !== requestVersion) return;
     stopPolling();
+    resetGrammarCheck();
     error.value = '';
     loadFailed.value = false;
     loading.value = false;
@@ -382,6 +482,7 @@
       // 侧滑延迟挂载内容，等容器出现后再初始化编辑器和获取 SQL。
       if (!container) return;
       stopPolling();
+      resetGrammarCheck();
       const version = requestVersion;
       search.value = '';
       activeLine.value = undefined;
@@ -683,5 +784,29 @@
   .schema-sql-editor {
     flex: 1;
     min-height: 0;
+  }
+
+  .schema-sql-confirm-action {
+    display: inline-block;
+
+    .bk-button.is-disabled {
+      pointer-events: none;
+    }
+  }
+
+  .schema-sql-check-result {
+    max-height: 280px;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .schema-sql-footer-action {
+    display: flex;
+    height: 48px;
+    padding-left: 16px;
+    background: #212121;
+    border-radius: 0 0 2px 2px;
+    align-items: center;
+    flex-shrink: 0;
   }
 </style>
