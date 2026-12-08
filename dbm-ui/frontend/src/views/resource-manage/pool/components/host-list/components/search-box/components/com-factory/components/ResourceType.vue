@@ -20,7 +20,7 @@
     @change="handleChange">
     <DbOptionGroup group-style="divider">
       <DbOption
-        v-for="item in readResourceDbTypes"
+        v-for="item in renderDbTypes"
         :key="item.value"
         :label="item.label"
         :value="item.value" />
@@ -51,7 +51,9 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 
-  import { readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
+  import { DBTypes, readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
+
+  import { checkDbEnabled } from '@utils';
 
   interface Props {
     defaultValue?: string;
@@ -76,6 +78,11 @@
   const emits = defineEmits<Emits>();
 
   const { t } = useI18n();
+
+  const dbTypeSet = new Set<string>(Object.values(DBTypes));
+  const renderDbTypes = computed(() =>
+    readResourceDbTypes.filter((item) => !dbTypeSet.has(item.value) || checkDbEnabled(item.value as DBTypes)),
+  );
 
   const handleSubmit = () => {
     emits('submit');

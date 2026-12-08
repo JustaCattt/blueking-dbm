@@ -18,10 +18,12 @@ import { fetchMountPoints } from '@services/source/dbresourceResource';
 import { getResourceSpec } from '@services/source/dbresourceSpec';
 import { getCloudList } from '@services/source/ipchooser';
 
-import { readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
+import { DBTypes, readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
 import { ipv4 } from '@common/regex';
 
 import { t } from '@locales/index';
+
+import { checkDbEnabled } from '@utils';
 
 type Config = {
   component: string;
@@ -32,6 +34,10 @@ type Config = {
   type: 'number' | 'string' | 'array' | 'rang';
   validator?: (value: any) => boolean | string;
 };
+
+const dbTypeSet = new Set<string>(Object.values(DBTypes));
+const getEnabledResourceDbTypes = () =>
+  readResourceDbTypes.filter((item) => !dbTypeSet.has(item.value) || checkDbEnabled(item.value as DBTypes));
 
 export default {
   agent_status: {
@@ -171,7 +177,7 @@ export default {
     label: t('所属DB类型'),
     service: () =>
       Promise.resolve(
-        readResourceDbTypes.concat({
+        getEnabledResourceDbTypes().concat({
           label: specialOptionLabelMap[SpecialOptions.PUBLIC],
           value: SpecialOptions.PUBLIC,
         }),
