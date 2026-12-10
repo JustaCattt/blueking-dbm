@@ -65,7 +65,7 @@
           text
           :theme="hasMissingShardKey(row) ? 'danger' : 'primary'"
           @click="handleViewSql(row)">
-          {{ getSchemaSummary(row.target_schema_sql, t) }}
+          {{ schemaSummary(row) }}
         </BkButton>
         <span v-else>--</span>
       </template>
@@ -112,7 +112,7 @@
   import TagBlock from '@components/tag-block/Index.vue';
 
   import SchemaSql from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE_HETERO/components/schema-sql/Index.vue';
-  import { getSchemaSummary, parseSchemaSql } from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE_HETERO/schemaSql';
+  import { getSchemaStats, getSchemaSummary, type SchemaStats } from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE_HETERO/schemaSql';
 
   import InfoList, { Item as InfoItem } from '../components/info-list/Index.vue';
 
@@ -138,6 +138,7 @@
   const { t } = useI18n();
   const showSql = ref(false);
   const selectedRow = ref<RowData>();
+  const schemaResults = ref<Record<number, { stats?: SchemaStats; status: 'loading' | 'error' | 'idle' }>>({});
   const scopeColumns = [
     { key: 'db_patterns', title: t('源 DB') },
     { key: 'ignore_dbs', title: t('忽略 DB') },
@@ -176,5 +177,34 @@
     selectedRow.value = row;
     showSql.value = true;
   };
-  const hasMissingShardKey = (row: RowData) => parseSchemaSql(row.target_schema_sql).some((table) => !table.shardKey);
+  watch(
+    tableData,
+    (rows, _previous, onCleanup) => {
+      let active = true;
+      onCleanup(() => {
+        active = false;
+      });
+      schemaResults.value = {};
+      rows.forEach(async (row) => {
+        if (!row.schema_file_path || !row.target_schema_sql) return;
+        schemaResults.value[row.row_key] = { status: 'loading' };
+        try {
+          const stats = await getSchemaStats(row.schema_file_path);
+          if (active) schemaResults.value[row.row_key] = { stats, status: 'idle' };
+        } catch {
+          if (active) schemaResults.value[row.row_key] = { status: 'error' };
+        }
+      });
+    },
+    { immediate: true },
+  );
+  const schemaSummary = (row: RowData) => {
+    const result = schemaResults.value[row.row_key];
+    return getSchemaSummary(
+      result?.stats,
+      t,
+      result?.status === 'error' ? t('加载失败') : result?.status === 'loading' ? t('加载中…') : '--',
+    );
+  };
+  const hasMissingShardKey = (row: RowData) => Boolean(schemaResults.value[row.row_key]?.stats?.missing);
 </script>

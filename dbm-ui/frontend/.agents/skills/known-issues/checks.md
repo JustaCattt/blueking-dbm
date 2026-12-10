@@ -73,7 +73,9 @@
 
 ## 已下沉到工具，不用再扫
 
+- 函数参数对象直接属性赋值 → `eslint.config.mjs` 已有 `no-param-reassign`（`props: true`），原地更新用 `Object.assign`，见 [doc/no-param-reassign.md](doc/no-param-reassign.md)
 - `setTimeout(..., 210)` 等标签输入失焦 → `eslint.config.mjs` 的 `no-restricted-syntax`，报错信息指向
+
   [doc/tag-input-blur-delay.md](doc/tag-input-blur-delay.md)
 - `<DbQuickSearch>` 传 `placeholder` → `eslint.config.mjs` 的 `vue/no-restricted-v-bind` /
   `vue/no-restricted-static-attribute`，报错信息指向

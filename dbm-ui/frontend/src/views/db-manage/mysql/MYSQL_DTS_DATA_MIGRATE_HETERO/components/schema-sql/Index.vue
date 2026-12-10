@@ -37,7 +37,7 @@
       <BkLoading
         class="schema-sql-loading"
         color="#2f3036"
-        :loading="loading || saving">
+        :loading="loading || saving || tablesLoading">
         <div class="schema-sql-body">
           <div class="schema-sql-list">
             <div class="schema-sql-list-header">{{ t('表清单') }}</div>
@@ -57,16 +57,16 @@
                 <div class="schema-sql-db">{{ db || '--' }}</div>
                 <button
                   v-for="table in tables"
-                  :key="table.line"
+                  :key="`${db}.${table.table_name}.${table.line}`"
                   class="schema-sql-table"
-                  :class="{ 'is-active': activeLine === table.line, 'is-warn': !table.shardKey }"
+                  :class="{ 'is-active': activeLine === table.line, 'is-warn': !table.shard_key }"
                   type="button"
                   @click="handleLocate(table)">
                   <span
                     class="schema-sql-status"
-                    :class="{ 'is-warn': !table.shardKey }">
+                    :class="{ 'is-warn': !table.shard_key }">
                     <DbIcon
-                      v-if="!table.shardKey"
+                      v-if="!table.shard_key"
                       type="attention" />
                     <span
                       v-else
@@ -74,24 +74,24 @@
                   </span>
                   <span
                     class="schema-sql-table-name"
-                    :title="table.table">
-                    {{ table.table }}
+                    :title="table.table_name">
+                    {{ table.table_name }}
                   </span>
                   <span
                     class="schema-sql-table-meta"
-                    :class="{ 'schema-sql-danger': !table.shardKey }">
+                    :class="{ 'schema-sql-danger': !table.shard_key }">
                     <span>shardkey:</span>
                     <span
                       class="schema-sql-table-key"
-                      :title="table.shardKey">
-                      {{ table.shardKey || '--' }}
+                      :title="table.shard_key || ''">
+                      {{ table.shard_key || '--' }}
                     </span>
                   </span>
                 </button>
               </div>
             </div>
             <div class="schema-sql-summary">
-              {{ t('共 n 张表', { n: parsedTables.length }) }}
+              {{ readonly && !filePath ? '--' : t('共 n 张表', { n: schemaTableCount }) }}
               <span
                 v-if="missingTables.length"
                 class="schema-sql-danger">
@@ -104,7 +104,7 @@
               <span>{{ t('SQL 文件编辑') }}</span>
               <div class="schema-sql-actions">
                 <BkButton
-                  :disabled="loading || !draft"
+                  :disabled="loading || saving || !filePath"
                   text
                   theme="primary"
                   @click="handleDownload">
@@ -137,10 +137,12 @@
             <SyntaxError
               v-if="grammarFailed"
               class="schema-sql-check-result" />
-            <div class="schema-sql-footer-action">
+            <div
+              v-if="!readonly"
+              class="schema-sql-footer-action">
               <BkButton
                 v-bk-tooltips="{ content: t('请输入 SQL 语句'), disabled: !!draft.trim() }"
-                :disabled="loading || !draft.trim()"
+                :disabled="loading || saving || tablesLoading || !draft.trim()"
                 :loading="grammarChecking"
                 size="small"
                 theme="primary"
@@ -182,7 +184,7 @@
   import { useI18n } from 'vue-i18n';
 
   import { grammarCheck } from '@services/source/mysqlSqlImport';
-  import { getDtsSchemaSql } from '@services/source/mysqlToolbox';
+  import { getDtsSchemaShardkey, getDtsSchemaSql } from '@services/source/mysqlToolbox';
   import { createBkrepoAccessToken, getFileContent } from '@services/source/storage';
   import { getTaskflowDetails } from '@services/source/taskflow';
 
@@ -199,7 +201,11 @@
 
   import { useTimeoutPoll } from '@vueuse/core';
 
-  import { parseSchemaSql, type SchemaTable } from '../../schemaSql';
+  import type { SchemaStats } from '../../schemaSql';
+
+  type SchemaTable = {
+    db: string;
+  } & Awaited<ReturnType<typeof getDtsSchemaShardkey>>['db_tables'][number]['tables'][number];
 
   interface Props {
     focusMissing?: boolean;
@@ -213,7 +219,7 @@
   }
 
   type Emits = {
-    (e: 'confirm', sql: string, filePath: string): void;
+    (e: 'confirm', sql: string, filePath: string, stats: SchemaStats): void;
     (e: 'status', status: 'loading' | 'error' | 'idle'): void;
   };
 
@@ -239,6 +245,12 @@
   const saving = ref(false);
   const loadFailed = ref(false);
   const filePath = ref('');
+  const schemaTables = ref<SchemaTable[]>([]);
+  const schemaTableCount = ref(0);
+  const tablesLoading = ref(false);
+  let tablesVersion = 0;
+  let parsedSql: string | undefined;
+  let uploadedDraft: { path: string; sql: string } | undefined;
   const grammarChecking = ref(false);
   const grammarFailed = ref(false);
   const grammarPassed = ref<boolean>();
@@ -250,32 +262,26 @@
   let editor: monaco.editor.IStandaloneCodeEditor | undefined;
   let editorSubscription: monaco.IDisposable | undefined;
 
-  const parsedTables = computed(() => parseSchemaSql(draft.value));
-  const missingTables = computed(() => parsedTables.value.filter((table) => !table.shardKey));
+  const missingTables = computed(() => schemaTables.value.filter((table) => !table.shard_key));
   const confirmButtonTips = computed(() => {
-    if (loading.value || saving.value || grammarChecking.value) return t('加载中');
+    if (loading.value || saving.value || tablesLoading.value || grammarChecking.value) return t('加载中');
     if (loadFailed.value) return t('加载失败');
-    if (!parsedTables.value.length) return t('文件中未识别到 CREATE TABLE 语句，请检查后再上传');
+    if (!draft.value.trim()) return t('请输入 SQL 语句');
     if (grammarFailed.value || grammarPassed.value === false) return t('语法检测失败');
     if (grammarPassed.value === undefined) return t('先执行语法检测');
+    if (!schemaTableCount.value) return t('文件中未识别到 CREATE TABLE 语句，请检查后再上传');
     return false;
   });
   const canConfirm = computed(() => !confirmButtonTips.value);
   const groupedTables = computed(() => {
     const result: Record<string, SchemaTable[]> = Object.create(null);
-    parsedTables.value.forEach((table) => {
-      if (!`${table.db}.${table.table}`.toLowerCase().includes(search.value.toLowerCase())) return;
+    const keyword = search.value.toLowerCase();
+    schemaTables.value.forEach((table) => {
+      if (!`${table.db}.${table.table_name}`.toLowerCase().includes(keyword)) return;
       (result[table.db] ||= []).push(table);
     });
     return result;
   });
-
-  const handleLocate = (table: SchemaTable) => {
-    activeLine.value = table.line;
-    editor?.revealLineInCenter(table.line);
-    editor?.setPosition({ column: 1, lineNumber: table.line });
-    editor?.focus();
-  };
 
   const handleGotoLine = (line: number) => {
     const model = editor?.getModel();
@@ -283,6 +289,11 @@
     editor?.revealLineInCenter(line);
     editor?.setPosition({ column: 1, lineNumber: line });
     editor?.focus();
+  };
+
+  const handleLocate = (table: SchemaTable) => {
+    activeLine.value = table.line;
+    handleGotoLine(table.line);
   };
 
   const resetGrammarCheck = () => {
@@ -293,26 +304,87 @@
     grammarMessages.value = undefined;
   };
 
+  const uploadSchemaSql = async (sql: string, path: string) => {
+    const version = requestVersion;
+    const file = new File([sql], path.slice(path.lastIndexOf('/') + 1), { type: 'application/sql' });
+    const url = await createBkrepoUploadUrl(`/${path}`);
+    if (version !== requestVersion || !isShow.value) return;
+    await new Promise<void>((resolve, reject) => {
+      createXhrUpload({
+        headers: createBkrepoHeaders(),
+        onError: reject,
+        onProgress: () => {},
+        onSuccess: () => resolve(),
+        rawFile: file,
+        url,
+      });
+    });
+  };
+
+  const fetchSchemaTables = async () => {
+    if (parsedSql === draft.value || (props.readonly && !filePath.value)) return;
+    const version = ++tablesVersion;
+    const sql = draft.value;
+    const request = requestVersion;
+    tablesLoading.value = true;
+    try {
+      let path = filePath.value.replace(/^\/+/, '');
+      // 编辑后的内容用临时副本解析，不提前覆盖原文件，取消仍可丢弃修改。
+      if (sql !== original || !path) {
+        if (uploadedDraft?.sql === sql) {
+          path = uploadedDraft.path;
+        } else {
+          path = `mysql/dts_schema/${window.PROJECT_CONFIG.BIZ_ID}/${random()}_schema.sql`;
+          await uploadSchemaSql(sql, path);
+          if (version !== tablesVersion || request !== requestVersion || !isShow.value) return;
+          uploadedDraft = { path, sql };
+        }
+      }
+      if (version !== tablesVersion || request !== requestVersion || !isShow.value) return;
+      const separator = path.lastIndexOf('/');
+      const data = await getDtsSchemaShardkey({ file: path.slice(separator + 1), path: path.slice(0, separator) });
+      if (version !== tablesVersion || request !== requestVersion || !isShow.value) return;
+      schemaTables.value = data.db_tables.flatMap((db) => db.tables.map((table) => ({ ...table, db: db.db_name })));
+      schemaTableCount.value = data.total_table_count;
+      parsedSql = sql;
+      if (props.focusMissing && missingTables.value[0]) handleLocate(missingTables.value[0]);
+    } finally {
+      if (version === tablesVersion) tablesLoading.value = false;
+    }
+  };
+
   const handleGrammarCheck = async () => {
-    if (loading.value || saving.value || grammarChecking.value || !draft.value.trim()) return;
+    if (
+      props.readonly ||
+      loading.value ||
+      saving.value ||
+      tablesLoading.value ||
+      grammarChecking.value ||
+      !draft.value.trim()
+    ) return;
     resetGrammarCheck();
     const version = grammarVersion;
-    const params = new FormData();
-    params.append('sql_content', draft.value);
-    params.append('cluster_type', DBTypes.TENDBCLUSTER);
-    params.append(
-      'execute_objects',
-      JSON.stringify([
-        {
-          dbnames: [...new Set(parsedTables.value.map((table) => table.db).filter(Boolean))],
-          ignore_dbnames: [],
-          line_id: 1,
-          sql_files: ['/'],
-        },
-      ]),
-    );
+    const sql = draft.value;
     grammarChecking.value = true;
     try {
+      await fetchSchemaTables();
+      if (version !== grammarVersion || !isShow.value) return;
+      loadFailed.value = false;
+      error.value = '';
+      const params = new FormData();
+      params.append('sql_content', sql);
+      params.append('cluster_type', DBTypes.TENDBCLUSTER);
+      params.append(
+        'execute_objects',
+        JSON.stringify([
+          {
+            dbnames: [...new Set(schemaTables.value.map((table) => table.db).filter(Boolean))],
+            ignore_dbnames: [],
+            line_id: 1,
+            sql_files: ['/'],
+          },
+        ]),
+      );
       const data = await grammarCheck(params);
       if (version !== grammarVersion || !isShow.value) return;
       const [result] = Object.values(data);
@@ -326,16 +398,28 @@
     }
   };
 
-  watch(draft, resetGrammarCheck, { flush: 'sync' });
+  const resetSchemaTables = () => {
+    tablesVersion += 1;
+    tablesLoading.value = false;
+    schemaTables.value = [];
+    schemaTableCount.value = 0;
+    activeLine.value = undefined;
+    parsedSql = undefined;
+    uploadedDraft = undefined;
+  };
   watch(
-    saving,
-    (value) => editor?.updateOptions({ readOnly: props.readonly || value }),
+    draft,
+    () => {
+      resetGrammarCheck();
+      resetSchemaTables();
+    },
     { flush: 'sync' },
   );
+  watch(saving, (value) => editor?.updateOptions({ readOnly: props.readonly || value }), { flush: 'sync' });
 
   const disposeEditor = () => {
-    resetGrammarCheck();
     editorSubscription?.dispose();
+    editorSubscription = undefined;
     const model = editor?.getModel();
     editor?.dispose();
     model?.dispose();
@@ -343,12 +427,7 @@
   };
 
   const handleClose = () => {
-    stopPolling();
-    filePath.value = '';
-    disposeEditor();
     isShow.value = false;
-    // 首次获取未确定时丢弃草稿；失败态保留，单元格提供重新获取。
-    if (!loadFailed.value) emits('status', 'idle');
   };
 
   const confirmDiscard = (title: string) =>
@@ -373,7 +452,7 @@
   };
 
   const handleConfirm = async () => {
-    if (!canConfirm.value) return;
+    if (props.readonly || !canConfirm.value) return;
     const version = requestVersion;
     const sql = draft.value;
     // 旧单据只有 SQL 原文时补建文件；已有路径始终覆盖原文件，不更换任务文件名。
@@ -384,24 +463,12 @@
     error.value = '';
     try {
       if (needsSave) {
-        const file = new File([sql], path.slice(path.lastIndexOf('/') + 1), { type: 'application/sql' });
-        const url = await createBkrepoUploadUrl(`/${path}`);
-        if (version !== requestVersion || !isShow.value) return;
-        await new Promise<void>((resolve, reject) => {
-          createXhrUpload({
-            headers: createBkrepoHeaders(),
-            onError: reject,
-            onProgress: () => {},
-            onSuccess: () => resolve(),
-            rawFile: file,
-            url,
-          });
-        });
+        await uploadSchemaSql(sql, path);
       }
       if (version !== requestVersion || !isShow.value) return;
       filePath.value = path;
       original = sql;
-      emits('confirm', sql, path);
+      emits('confirm', sql, path, { missing: missingTables.value.length, total: schemaTableCount.value });
       markPageChanged();
       saving.value = false;
       handleClose();
@@ -425,11 +492,13 @@
     try {
       const result = await getFileContent({ file_path: filePath.value });
       if (version !== requestVersion || !isShow.value) return;
-      if (!parseSchemaSql(result.content).length) throw new Error('empty schema');
+      if (!result.content.trim()) throw new Error('empty schema');
       filePath.value = result.path;
       draft.value = result.content;
       original = result.content;
       editor?.setValue(result.content);
+      await fetchSchemaTables();
+      if (version !== requestVersion || !isShow.value) return;
       emits('status', 'idle');
       loading.value = false;
     } catch {
@@ -481,6 +550,7 @@
   };
 
   const handleDownload = async () => {
+    if (loading.value || saving.value || !filePath.value) return;
     try {
       const tokenResult = await createBkrepoAccessToken({ file_path: filePath.value });
       downloadUrl(generateBkRepoDownloadUrl(tokenResult));
@@ -493,7 +563,7 @@
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file || saving.value) return;
+    if (!file || props.readonly || saving.value) return;
     if (!/\.sql$/i.test(file.name)) {
       error.value = t('请上传 .sql 文件');
       return;
@@ -501,13 +571,14 @@
     const version = requestVersion;
     const sql = await file.text();
     if (version !== requestVersion || !isShow.value) return;
-    if (!parseSchemaSql(sql).length) {
-      error.value = t('文件中未识别到 CREATE TABLE 语句，请检查后再上传');
+    if (!sql.trim()) {
+      error.value = t('请输入 SQL 语句');
       return;
     }
     if (!(await confirmDiscard(t('替换当前 SQL 文件？'))) || version !== requestVersion) return;
     stopPolling();
     resetGrammarCheck();
+    resetSchemaTables();
     error.value = '';
     loadFailed.value = false;
     loading.value = false;
@@ -516,18 +587,33 @@
     editor?.setValue(sql);
   };
 
+  const cleanupSession = () => {
+    stopPolling();
+    resetGrammarCheck();
+    resetSchemaTables();
+    disposeEditor();
+    filePath.value = '';
+    loading.value = false;
+    saving.value = false;
+  };
+  watch(
+    isShow,
+    (show) => {
+      if (show) return;
+      cleanupSession();
+      // 首次获取未确定时丢弃草稿；失败态保留，单元格提供重新获取。
+      if (!loadFailed.value) emits('status', 'idle');
+    },
+    { flush: 'sync' },
+  );
+
   watch(
     [isShow, editorContainerRef],
     async ([show, container]) => {
-      if (!show) {
-        stopPolling();
-        disposeEditor();
-        return;
-      }
+      if (!show) return;
       // 侧滑延迟挂载内容，等容器出现后再初始化编辑器和获取 SQL。
       if (!container) return;
-      stopPolling();
-      resetGrammarCheck();
+      cleanupSession();
       filePath.value = props.schemaFilePath;
       saving.value = false;
       const version = requestVersion;
@@ -570,15 +656,18 @@
         emits('status', 'loading');
         startSchemaTask(version);
       }
-      if (props.focusMissing && missingTables.value[0]) handleLocate(missingTables.value[0]);
+      if (props.sql) {
+        try {
+          await fetchSchemaTables();
+        } catch {
+          if (version === requestVersion && isShow.value) error.value = t('加载失败');
+        }
+      }
     },
     { flush: 'post', immediate: true },
   );
 
-  onBeforeUnmount(() => {
-    stopPolling();
-    disposeEditor();
-  });
+  onBeforeUnmount(cleanupSession);
 </script>
 <style lang="less" scoped>
   .schema-sql-header {

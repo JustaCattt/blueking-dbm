@@ -124,7 +124,8 @@
           }" />
         <OperationColumn
           v-model:table-data="formData.tableData"
-          :create-row-method="createTableRow" />
+          :create-row-method="createTableRow"
+          :handle-row-merge="handleRowsChange" />
       </EditableRow>
     </EditableTable>
     <DbFormItem
@@ -148,7 +149,7 @@
     <template #action>
       <BkButton
         class="w-88"
-        :loading="isSubmitting || checkingPermission"
+        :loading="isSubmitting || preparingSubmit"
         theme="primary"
         @click="handleSubmit">
         {{ t('提交') }}
@@ -156,7 +157,7 @@
       <DbResetButton
         class="ml-8"
         :confirm-handler="handleReset"
-        :disabled="isSubmitting || checkingPermission" />
+        :disabled="isSubmitting || preparingSubmit" />
     </template>
   </DtsMigrateWrapper>
   <SchemaSql
@@ -202,7 +203,7 @@
   import SchemaSql from './components/schema-sql/Index.vue';
   import SpiderMntColumn from './components/SpiderMntColumn.vue';
   import TargetClusterColumn from './components/TargetClusterColumn.vue';
-  import { getSchemaSummary, parseSchemaSql } from './schemaSql';
+  import { getSchemaStats, getSchemaSummary, type SchemaStats } from './schemaSql';
 
   interface RowData {
     ignore_db_list: string[];
@@ -210,6 +211,7 @@
     labels: ComponentProps<typeof ResourceTagColumn>['modelValue'];
     schema_file_path: string;
     schema_scope: string;
+    schema_stats?: SchemaStats;
     schema_status: 'idle' | 'loading' | 'error';
     source_cluster: TendbhaModel;
     source_db_list: string[];
@@ -230,7 +232,7 @@
   const showSql = ref(false);
   const focusMissing = ref(false);
   const editingRow = ref<RowData>();
-  const checkingPermission = ref(false);
+  const preparingSubmit = ref(false);
   const sourceDisableRule = {
     handler: (cluster: TendbhaModel) => cluster.bk_biz_id !== currentBizId,
     tip: t('源集群必须属于当前业务'),
@@ -253,6 +255,7 @@
       labels: data.labels || [],
       schema_file_path: data.schema_file_path || '',
       schema_scope: '',
+      schema_stats: data.schema_stats,
       schema_status: 'idle',
       source_cluster: new TendbhaModel(data.source_cluster as ConstructorParameters<typeof TendbhaModel>[0]),
       source_db_list: data.source_db_list || [],
@@ -285,19 +288,22 @@
     Boolean(
       row.source_cluster.id && row.target_cluster.id && row.source_db_list.length && row.source_table_list.length,
     );
-  const hasMissingShardKey = (row: RowData) => parseSchemaSql(row.target_schema_sql).some((table) => !table.shardKey);
-  const schemaSummary = (row: RowData) => getSchemaSummary(row.target_schema_sql, t, t('获取'));
+  const hasMissingShardKey = (row: RowData) => Boolean(row.schema_stats?.missing);
+  const schemaSummary = (row: RowData) => getSchemaSummary(row.schema_stats, t, t('获取'));
   const schemaRules = [
     {
       message: t('该行尚未获取目标表结构，请重新获取'),
       trigger: 'blur',
       validator: (sql: string, { rowData }: { rowData: RowData }) =>
-        parseSchemaSql(sql || '').length > 0 && !!rowData.schema_file_path,
+        Boolean(
+          sql?.trim() && rowData.schema_file_path && rowData.schema_stats?.total && rowData.schema_status === 'idle',
+        ),
     },
     {
       message: t('存在缺 shardkey 的表，请确认目标表结构'),
       trigger: 'blur',
-      validator: (sql: string) => !parseSchemaSql(sql || '').some((table) => !table.shardKey),
+      validator: (_sql: string, { rowData }: { rowData: RowData }) =>
+        !!rowData.schema_stats && !rowData.schema_stats.missing,
     },
   ];
   const getSchemaParams = (row: RowData) => ({
@@ -314,8 +320,10 @@
     focusMissing.value = locateMissing;
     showSql.value = true;
   };
-  const handleConfirmSql = (sql: string, filePath: string) => {
+  const handleConfirmSql = (sql: string, filePath: string, stats: SchemaStats) => {
     if (!editingRow.value) return;
+    editingRow.value.schema_stats = stats;
+    editingRow.value.schema_status = 'idle';
     editingRow.value.schema_file_path = filePath;
     editingRow.value.target_schema_sql = sql;
     editingRow.value.schema_scope = scopeKey(editingRow.value);
@@ -330,12 +338,54 @@
       formData.tableData.forEach((row) => {
         const scope = scopeKey(row);
         if (row.schema_scope === scope) return;
-        Object.assign(row, { schema_file_path: '', schema_scope: scope, schema_status: 'idle', target_schema_sql: '' });
+        Object.assign(row, {
+          schema_file_path: '',
+          schema_scope: scope,
+          schema_stats: undefined,
+          schema_status: 'idle',
+          target_schema_sql: '',
+        });
         if (editingRow.value === row) showSql.value = false;
       });
       if (editingRow.value && !formData.tableData.includes(editingRow.value)) showSql.value = false;
     },
   );
+
+  const schemaRequests = new WeakSet<RowData>();
+  let active = true;
+  onBeforeUnmount(() => {
+    active = false;
+  });
+  // 只在回填和复制行时补查，互不作废其它行的请求。
+  const loadSchemaStats = async (row: RowData) => {
+    if (!row.schema_file_path || !row.target_schema_sql || row.schema_stats || schemaRequests.has(row)) return;
+    const path = row.schema_file_path;
+    const sql = row.target_schema_sql;
+    const scope = row.schema_scope;
+    const isCurrent = () =>
+      active &&
+      formData.tableData.includes(row) &&
+      row.schema_file_path === path &&
+      row.target_schema_sql === sql &&
+      row.schema_scope === scope &&
+      !row.schema_stats;
+    schemaRequests.add(row);
+    Object.assign(row, { schema_status: 'loading' });
+    try {
+      const stats = await getSchemaStats(path);
+      if (!isCurrent()) return;
+      Object.assign(row, { schema_stats: stats, schema_status: 'idle' });
+    } catch {
+      if (isCurrent()) Object.assign(row, { schema_status: 'error' });
+    } finally {
+      schemaRequests.delete(row);
+    }
+  };
+  const handleRowsChange = () => {
+    formData.tableData.forEach((row) => {
+      void loadSchemaStats(row);
+    });
+  };
 
   const batchInputConfig = [
     { case: 'tendbha.test.dba.db', key: 'source_master_domain', label: t('源集群') },
@@ -418,6 +468,7 @@
         tableData: rows.length ? rows : [createTableRow()],
       });
       tableKey.value = random();
+      handleRowsChange();
     },
   });
 
@@ -452,19 +503,19 @@
   }>(TicketTypes.MYSQL_DTS_DATA_MIGRATE_HETERO);
 
   const handleSubmit = async () => {
-    if (checkingPermission.value || isSubmitting.value) return;
-    const missingRow = formData.tableData.find(hasMissingShardKey);
+    if (preparingSubmit.value || isSubmitting.value) return;
+    preparingSubmit.value = true;
     try {
-      await wrapperRef.value!.validate();
-      await tableRef.value!.validate();
-    } catch {
-      if (missingRow) handleOpenSql(missingRow, true);
-      return;
-    }
-    checkingPermission.value = true;
-    // 鉴权和提交使用同一份已校验快照，避免等待接口时修改集群造成检查对象与提交对象不一致。
-    const snapshot = _.cloneDeep(formData);
-    try {
+      try {
+        await wrapperRef.value!.validate();
+        await tableRef.value!.validate();
+      } catch {
+        const missingRow = formData.tableData.find(hasMissingShardKey);
+        if (missingRow) handleOpenSql(missingRow, true);
+        return;
+      }
+      // 鉴权和提交使用同一份已校验快照，避免等待接口时修改集群造成检查对象与提交对象不一致。
+      const snapshot = _.cloneDeep(formData);
       const resourceIds = [
         ...new Set(snapshot.tableData.flatMap((row) => [row.source_cluster.id, row.target_cluster.id])),
       ];
@@ -519,7 +570,7 @@
     } catch {
       // 鉴权失败由请求层提示；不继续提单。
     } finally {
-      checkingPermission.value = false;
+      preparingSubmit.value = false;
     }
   };
   const handleReset = () => {

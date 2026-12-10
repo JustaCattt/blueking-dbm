@@ -62,6 +62,7 @@
     validator: (value: string) => !value || (!loading.value && nodes.value.includes(value)),
   }];
   const fetchNodes = async () => {
+    if (loading.value) return;
     const id = props.cluster.id;
     const current = ++version;
     if (!id) {
@@ -83,6 +84,7 @@
   };
   watch(() => props.cluster.id, (id, oldId) => {
     version += 1;
+    loading.value = false;
     nodes.value = [];
     if (oldId !== undefined && oldId !== id) modelValue.value = '';
     fetchNodes();

@@ -142,3 +142,16 @@ export function getDtsSchemaSql(params: {
     root_id: string;
   }>(`/apis/mysql/bizs/${window.PROJECT_CONFIG.BIZ_ID}/dts/schema_sql/`, params);
 }
+
+// 解析制品库 SQL 文件中的库表、分片键及行号。
+export function getDtsSchemaShardkey(params: { file: string; path: string }) {
+  return http.post<{
+    db_count: number;
+    db_tables: {
+      db_name: string;
+      table_count: number;
+      tables: { line: number; shard_key: string | null; table_name: string }[];
+    }[];
+    total_table_count: number;
+  }>(`/apis/mysql/bizs/${window.PROJECT_CONFIG.BIZ_ID}/dts/schema_shardkey/`, params);
+}
