@@ -12,6 +12,7 @@
 -->
 <template>
   <InfoList>
+    <InfoItem :label="t('字符校验集兼容性')">{{ t('宽松（不额外指定字符集/排序集）') }}</InfoItem>
     <InfoItem :label="t('数据冲突处理')">{{ conflictText }}</InfoItem>
     <InfoItem :label="t('备份位置')">{{
       ticketDetails.details.backup_locale === 'master' ? 'Master' : 'Slave'

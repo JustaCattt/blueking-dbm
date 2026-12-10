@@ -44,5 +44,5 @@ export interface DtsDataMigrateHetero extends DetailBase {
   }[];
   recycle_hosts: boolean;
   specs?: DetailSpecs;
-  task: { on_duplicate: 'error' | 'replace' | 'ignore'; task_mode: 'all' };
+  task: { collation_compatible?: 'strict' | 'loose'; on_duplicate: 'error' | 'replace' | 'ignore'; task_mode: 'all' };
 }

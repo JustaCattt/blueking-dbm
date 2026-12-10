@@ -84,7 +84,7 @@
           :create-row-method="createTableRow" />
       </EditableRow>
     </EditableTable>
-    <BkFormItem
+    <DbFormItem
       :label="t('数据冲突处理')"
       required>
       <BkRadioGroup v-model="formData.conflictHandle">
@@ -98,15 +98,23 @@
           {{ t('报错并停止') }}
         </BkRadio>
       </BkRadioGroup>
-    </BkFormItem>
-    <BkFormItem
+    </DbFormItem>
+    <DbFormItem
       :label="t('备份位置')"
       required>
       <BkRadioGroup v-model="formData.backupLocale">
         <BkRadio label="master"> Master </BkRadio>
         <BkRadio label="slave"> Slave </BkRadio>
       </BkRadioGroup>
-    </BkFormItem>
+    </DbFormItem>
+    <DbFormItem
+      :label="t('字符校验集兼容性')"
+      required>
+      <BkRadioGroup v-model="formData.collationCompatible">
+        <BkRadio label="strict">{{ t('严格（强制指定字符集/排序集）') }}</BkRadio>
+        <BkRadio label="loose">{{ t('宽松（不额外指定字符集/排序集）') }}</BkRadio>
+      </BkRadioGroup>
+    </DbFormItem>
     <TicketPayload v-model="formData.payload" />
     <DbMappingSideslider
       v-model:is-show="showMappingSlider"
@@ -263,6 +271,7 @@
 
   const defaultData = () => ({
     backupLocale: 'slave' as 'master' | 'slave',
+    collationCompatible: 'strict' as 'strict' | 'loose',
     conflictHandle: 'error' as 'error' | 'replace' | 'ignore',
     payload: createTicketPayload(),
     sourceRole: 'master' as 'master' | 'slave',
@@ -342,6 +351,7 @@
       });
       Object.assign(formData, {
         backupLocale: details.backup_locale || 'slave',
+        collationCompatible: details.task?.collation_compatible || 'strict',
         conflictHandle: details.task?.on_duplicate || 'error',
         payload: createTicketPayload(ticketDetail),
         tableData: tableData.length ? tableData : [createTableRow()],
@@ -389,6 +399,7 @@
       source_role: 'master' | 'slave';
     }[];
     task: {
+      collation_compatible: 'strict' | 'loose';
       on_duplicate: 'error' | 'replace' | 'ignore';
     };
   }>(TicketTypes.MYSQL_DTS_DATA_MIGRATE_RENAME);
@@ -436,6 +447,7 @@
             source_role: formData.sourceRole,
           })),
           task: {
+            collation_compatible: formData.collationCompatible,
             on_duplicate: formData.conflictHandle,
           },
         },

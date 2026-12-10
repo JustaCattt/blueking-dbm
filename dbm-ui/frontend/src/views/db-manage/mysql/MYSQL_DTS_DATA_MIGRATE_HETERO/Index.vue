@@ -145,6 +145,16 @@
         <BkRadio label="slave">Slave</BkRadio>
       </BkRadioGroup>
     </DbFormItem>
+    <DbFormItem
+      :label="t('字符校验集兼容性')"
+      required>
+      <BkRadioGroup
+        v-model="formData.collationCompatible"
+        disabled>
+        <BkRadio label="strict">{{ t('严格（强制指定字符集/排序集）') }}</BkRadio>
+        <BkRadio label="loose">{{ t('宽松（不额外指定字符集/排序集）') }}</BkRadio>
+      </BkRadioGroup>
+    </DbFormItem>
     <TicketPayload v-model="formData.payload" />
     <template #action>
       <BkButton
@@ -272,6 +282,7 @@
     backupLocale: 'slave' as 'master' | 'slave',
     checkNonTableObject: true,
     cleanupAfterMigrate: false,
+    collationCompatible: 'loose' as 'strict' | 'loose',
     conflictHandle: 'error' as 'error' | 'replace' | 'ignore',
     destroyAfterMigrate: true,
     payload: createTicketPayload(),
@@ -461,6 +472,7 @@
         backupLocale: details.backup_locale || 'slave',
         checkNonTableObject: details.check_non_table_object ?? true,
         cleanupAfterMigrate: details.cleanup_after_migrate ?? false,
+        collationCompatible: 'loose',
         conflictHandle: details.task?.on_duplicate || 'error',
         destroyAfterMigrate: details.destroy_after_migrate ?? true,
         payload: createTicketPayload(ticket),
@@ -499,7 +511,7 @@
       task: { full_load: { engine: 'builtin' }; schema_file_path: string };
     }[];
     recycle_hosts: boolean;
-    task: { on_duplicate: 'error' | 'replace' | 'ignore'; task_mode: 'all' };
+    task: { collation_compatible: 'loose'; on_duplicate: 'error' | 'replace' | 'ignore'; task_mode: 'all' };
   }>(TicketTypes.MYSQL_DTS_DATA_MIGRATE_HETERO);
 
   const handleSubmit = async () => {
@@ -563,7 +575,7 @@
             task: { full_load: { engine: 'builtin' }, schema_file_path: row.schema_file_path.replace(/^\/+/, '') },
           })),
           recycle_hosts: snapshot.recycleHosts,
-          task: { on_duplicate: snapshot.conflictHandle, task_mode: 'all' },
+          task: { collation_compatible: 'loose', on_duplicate: snapshot.conflictHandle, task_mode: 'all' },
         },
         ...snapshot.payload,
       });
