@@ -238,7 +238,16 @@
     }
   };
 
-  const generateDomian = (setId: string) => `m1.${setId}.${props.appAbbr}.db`;
+  const generateDomian = (setId: string) => {
+    const strategy = getDomainStrategy(ClusterTypes.MONGO_REPLICA_SET);
+    const { masterDomain } = strategy({
+      clusterName: setId,
+      clusterType: ClusterTypes.MONGO_REPLICA_SET,
+      dbAppAbbr: props.appAbbr,
+    });
+
+    return `${masterDomain.prefix}${setId}${masterDomain.suffix}`;
+  };
 
   const handleBatchEdit = (values: string[], fieldName: keyof Domain) => {
     if (values.length !== 0) {
