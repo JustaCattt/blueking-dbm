@@ -21,9 +21,9 @@ import { getCloudList } from '@services/source/ipchooser';
 import { DBTypes, readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
 import { ipv4 } from '@common/regex';
 
-import { t } from '@locales/index';
-
 import { checkDbEnabled } from '@utils';
+
+import { t } from '@locales/index';
 
 type Config = {
   component: string;
@@ -35,9 +35,13 @@ type Config = {
   validator?: (value: any) => boolean | string;
 };
 
-const dbTypeSet = new Set<string>(Object.values(DBTypes));
 const getEnabledResourceDbTypes = () =>
-  readResourceDbTypes.filter((item) => !dbTypeSet.has(item.value) || checkDbEnabled(item.value as DBTypes));
+  readResourceDbTypes
+    .filter((item) => checkDbEnabled(item.value as DBTypes))
+    .concat({
+      label: specialOptionLabelMap[SpecialOptions.PUBLIC],
+      value: SpecialOptions.PUBLIC,
+    });
 
 export default {
   agent_status: {
@@ -175,13 +179,7 @@ export default {
       return undefined;
     },
     label: t('所属DB类型'),
-    service: () =>
-      Promise.resolve(
-        getEnabledResourceDbTypes().concat({
-          label: specialOptionLabelMap[SpecialOptions.PUBLIC],
-          value: SpecialOptions.PUBLIC,
-        }),
-      ),
+    service: () => Promise.resolve(getEnabledResourceDbTypes()),
     type: 'string',
   },
   spec_id: {

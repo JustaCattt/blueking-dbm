@@ -33,9 +33,8 @@
 
   const emits = defineEmits<Emits>();
 
-  const dbTypeSet = new Set<string>(Object.values(DBTypes));
   const renderDbTypes = computed(() =>
-    readResourceDbTypes.filter((item) => !dbTypeSet.has(item.value) || checkDbEnabled(item.value as DBTypes)),
+    readResourceDbTypes.filter((item) => checkDbEnabled(item.value as DBTypes)),
   );
 
   const localValue = ref<string>(DBTypes.REDIS);
@@ -43,7 +42,10 @@
   watch(
     () => props.model,
     () => {
-      if (props.model.db_type && renderDbTypes.value.some((item) => item.value === props.model.db_type)) {
+      if (
+        props.model.db_type === SpecialOptions.PUBLIC ||
+        renderDbTypes.value.some((item) => item.value === props.model.db_type)
+      ) {
         localValue.value = props.model.db_type;
       }
     },

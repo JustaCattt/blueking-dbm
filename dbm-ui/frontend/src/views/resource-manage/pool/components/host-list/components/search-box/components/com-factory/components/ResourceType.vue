@@ -79,9 +79,8 @@
 
   const { t } = useI18n();
 
-  const dbTypeSet = new Set<string>(Object.values(DBTypes));
   const renderDbTypes = computed(() =>
-    readResourceDbTypes.filter((item) => !dbTypeSet.has(item.value) || checkDbEnabled(item.value as DBTypes)),
+    readResourceDbTypes.filter((item) => checkDbEnabled(item.value as DBTypes)),
   );
 
   const handleSubmit = () => {
