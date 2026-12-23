@@ -270,41 +270,80 @@
   }
 
   .inventory-column-settings {
-    width: 320px;
+    width: 360px;
     font-size: 12px;
+    color: #63656e;
+
+    .bk-tab-content {
+      min-height: 384px;
+      padding: 16px 0 0;
+      box-sizing: border-box;
+    }
 
     .inventory-settings-search {
-      margin-bottom: 8px;
+      width: auto;
+      margin: 0 16px 16px;
     }
 
     .inventory-settings-fields {
       height: 320px;
+      padding: 0 16px 16px;
       overflow-y: auto;
+      box-sizing: border-box;
+
+      > .bk-checkbox {
+        display: flex;
+        min-height: 32px;
+        align-items: center;
+      }
     }
 
     .inventory-settings-fixed {
-      padding: 8px 0;
+      display: flex;
+      min-height: 32px;
+      align-items: center;
     }
 
     .inventory-settings-group {
+      padding-top: 8px;
       margin-top: 8px;
+      border-top: 1px solid #dcdee5;
+
+      > .bk-checkbox {
+        display: flex;
+        min-height: 32px;
+        font-weight: bold;
+        align-items: center;
+      }
     }
 
     .inventory-settings-item {
       display: flex;
       min-height: 32px;
-      padding-left: 16px;
+      padding: 0 8px 0 24px;
+      border-radius: 2px;
       align-items: center;
+      gap: 8px;
+
+      &:hover {
+        background: #f5f7fa;
+      }
+
+      > .bk-checkbox {
+        flex: 1;
+        min-width: 0;
+      }
     }
 
     .inventory-settings-grip {
+      flex-shrink: 0;
       margin-left: auto;
+      color: #979ba5;
       cursor: move;
     }
 
     .inventory-settings-appearance {
-      height: 360px;
-      padding: 16px;
+      padding: 0 16px 24px;
     }
 
     .inventory-settings-footer {
@@ -314,6 +353,10 @@
       justify-content: flex-end;
       flex-wrap: wrap;
       gap: 8px;
+
+      > .bk-button {
+        min-width: 88px;
+      }
 
       span {
         width: 100%;

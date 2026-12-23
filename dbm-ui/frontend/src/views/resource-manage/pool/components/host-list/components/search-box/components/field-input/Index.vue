@@ -197,6 +197,7 @@
   interface Props {
     cities?: ServiceReturnType<typeof getCommonCities>;
     enableSpec: boolean;
+    excludedFields?: string[];
     inventory: DbResourceModel[];
     isBusiness: boolean;
     modelValue: SearchParams;
@@ -207,7 +208,9 @@
     ((e: 'update:enableSpec', value: boolean) => void);
   type Option = { label: string; value: string };
 
-  const props = defineProps<Props>();
+  const props = withDefaults(defineProps<Props>(), {
+    excludedFields: () => [],
+  });
   const emits = defineEmits<Emits>();
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
@@ -225,7 +228,7 @@
     'subzone_ids',
     'device_class',
     'label_names',
-  ]);
+  ].filter((field) => !props.excludedFields?.includes(field)));
   const isShowMore = ref(moreFields.some((key) => props.modelValue[key] !== undefined));
   const specDetail = shallowRef<ResourceSpecModel>();
   const inferredDbType = ref('');

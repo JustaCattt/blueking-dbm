@@ -13,7 +13,9 @@
 
 <template>
   <div class="resource-pool-search-box">
-    <div class="action-box mb-16">
+    <div
+      v-if="!advancedOnly"
+      class="action-box mb-16">
       <slot name="actions" />
       <div class="resource-pool-quick-search">
         <div class="resource-pool-quick-input">
@@ -69,6 +71,7 @@
       {{ errorMessage }}
     </div>
     <AppliedFilters
+      v-if="!advancedOnly"
       :items="tags"
       :loading="isQuerying"
       @clear="handleClearApplied"
@@ -106,9 +109,11 @@
           v-model="draft"
           v-model:enable-spec="enableSpec"
           :cities="cities"
+          :excluded-fields="excludedFields"
           :inventory="inventory?.results ?? []"
           :is-business="isBusiness"
           :subzones="subzones ?? []" />
+        <slot name="fields" />
         <div
           v-if="errorMessage"
           class="resource-pool-search-error">
@@ -158,13 +163,22 @@
   import { normalizeSearch, parseIps, searchFields, type SearchParams } from './search';
 
   interface Props {
+    advancedOnly?: boolean;
     applied: SearchParams;
+    excludedFields?: string[];
     forBiz?: number;
     isBusiness: boolean;
     search: (params: SearchParams) => Promise<void>;
   }
 
-  const props = defineProps<Props>();
+  type Emits = ((e: 'clearDraft') => void) & ((e: 'locateField', field: string) => void);
+
+  const props = withDefaults(defineProps<Props>(), {
+    advancedOnly: false,
+    excludedFields: () => [],
+  });
+  const emits = defineEmits<Emits>();
+  const isShow = defineModel<boolean>('isShow', { default: false });
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
   const advancedSearchContentRef = useTemplateRef('advancedSearchContentRef');
@@ -173,7 +187,6 @@
   const draftIpRef = useTemplateRef('draftIpRef');
   const fieldInputRef = useTemplateRef('fieldInputRef');
   const locateField = ref('');
-  const isShow = ref(false);
   const isQuerying = ref(false);
   const ipValue = ref(props.applied.hosts ?? '');
   const isIpFocused = ref(false);
@@ -378,16 +391,22 @@
     }
   };
 
-  const openSearch = async (field = '') => {
-    if (!(await handleQuickSearch())) {
+  watch(isShow, (value) => {
+    if (!value) {
       return;
     }
     draft.value = { ...props.applied };
     draftIps.value = parseIps(props.applied.hosts ?? '').join('\n');
     enableSpec.value = appliedEnableSpec.value;
     errorMessage.value = '';
-    locateField.value = field;
     formKey.value += 1;
+  });
+
+  const openSearch = async (field = '') => {
+    if (!(await handleQuickSearch())) {
+      return;
+    }
+    locateField.value = field;
     isShow.value = true;
   };
 
@@ -416,6 +435,7 @@
       input?.setSelectionRange(input.value.length, input.value.length);
     } else {
       await fieldInputRef.value?.locateField(locateField.value);
+      emits('locateField', locateField.value);
     }
     locateField.value = '';
   };
@@ -437,6 +457,7 @@
     enableSpec.value = true;
     errorMessage.value = '';
     formKey.value += 1;
+    emits('clearDraft');
   };
 
   const handleFavorite = (value: SearchParams, enabled: boolean) => {
@@ -483,7 +504,7 @@
     subzones: subzones.value ?? [],
   });
 
-  defineExpose({ getHeaderContext, query });
+  defineExpose({ getHeaderContext, openSearch, query });
 </script>
 <style lang="less">
   .resource-pool-search-box {

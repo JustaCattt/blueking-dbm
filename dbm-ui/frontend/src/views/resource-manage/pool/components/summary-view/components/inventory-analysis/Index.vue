@@ -17,13 +17,13 @@
       <span>{{ t('统计范围') }}：{{ scopeTags.length ? '' : t('全部') }}</span>
       <div v-if="scopeTags.length" class="inventory-scope-tags">
         <DbTag v-for="item in scopeTags.slice(0, 3)" :key="item.name" closable @close="removeFilter(item.name)">
-          <span :title="item.text">{{ item.text }}</span>
+          <button class="inventory-scope-edit" :disabled="loading" :title="item.text" type="button" @click.stop="scopeRef?.open(item.name)">{{ item.text }}</button>
         </DbTag>
         <details v-if="scopeTags.length > 3" class="inventory-scope-overflow">
           <summary><DbTag>+{{ scopeTags.length - 3 }}</DbTag></summary>
           <div class="inventory-scope-more">
             <DbTag v-for="item in scopeTags.slice(3)" :key="item.name" closable @close="removeFilter(item.name)">
-              <span :title="item.text">{{ item.text }}</span>
+              <button class="inventory-scope-edit" :disabled="loading" :title="item.text" type="button" @click.stop="scopeRef?.open(item.name)">{{ item.text }}</button>
             </DbTag>
           </div>
         </details>
@@ -92,7 +92,7 @@
         </PrimaryTable>
       </BkLoading>
     </div>
-    <ScopePanel v-model:is-show="isScopeShow" :loading="loading" :value="filters" @apply="applyScope" />
+    <ScopePanel ref="scopeRef" v-model:is-show="isScopeShow" :search="applyScope" :value="filters" />
   </div>
 </template>
 
@@ -112,7 +112,7 @@
   import EmptyStatus from '@components/empty-status/EmptyStatus.vue';
   import type { BkUiSettingsChangePayload, BkUiTableCol } from '@components/tdesign-ui/table';
 
-  import fieldConfig from '@views/resource-manage/pool/components/host-list/components/search-box/components/field-config';
+  import fieldLabels from '@views/resource-manage/pool/components/host-list/components/search-box/components/field-labels';
 
   import ColumnSettings from './components/ColumnSettings.vue';
   import ScopePanel from './components/ScopePanel.vue';
@@ -136,6 +136,7 @@
   const loading = ref(false);
   const failed = ref(false);
   const isScopeShow = ref(false);
+  const scopeRef = useTemplateRef('scopeRef');
   const sort = ref<MetricSort>({ descending: true, sortBy: 'idle_gt_30' });
   let requestId = 0;
 
@@ -190,7 +191,7 @@
     };
     return Object.entries(filters.value).map(([name, value]) => ({
       name: name as keyof InventoryFilters,
-      text: `${labels[name] || fieldConfig[name]?.label || name}：${name === 'agent_status' ? t(value ? '正常' : '异常') : name === 'for_biz' && value === 0 ? t('公共资源池') : String(value).replaceAll(',', ' | ')}`,
+      text: `${labels[name] || fieldLabels[name] || name}：${name === 'agent_status' ? t(value ? '正常' : '异常') : name === 'for_biz' && value === 0 ? t('公共资源池') : String(value).replaceAll(',', ' | ')}`,
     }));
   });
   const groupName = (value: string) => {
@@ -232,13 +233,16 @@
   const drillDown = (row: InventoryModel, key: string) => {
     const query = Object.fromEntries(Object.entries(filters.value).map(([name, value]) => [name, String(value)]));
     query[groupBy.value] = row.group_value || 'PUBLIC';
-    query.status = key === 'unused' ? DbResourceModel.ResourceStatus.UNUSED : [
+    const days = idleDays.find((value) => idleKey(value) === key);
+    query.status = key === 'unused' || days !== undefined ? DbResourceModel.ResourceStatus.UNUSED : [
       DbResourceModel.ResourceStatus.UNUSED,
       DbResourceModel.ResourceStatus.USED_BY_OTHER,
       DbResourceModel.ResourceStatus.FAULT_HAZARD,
       DbResourceModel.ResourceStatus.DISSOLVED,
     ].join(',');
+    if (days !== undefined) query.idle_days = String(days);
     if (query.agent_status !== undefined) query.agent_status = filters.value.agent_status ? '1' : '0';
+    // 进出字段按用户约定查看同组当前主机，不把历史台次伪装成主机列表筛选条件。
     const route = router.resolve({ name: 'resourcePool', params: { page: 'host-list' }, query });
     window.open(route.href, '_blank', 'noopener,noreferrer');
   };
@@ -250,7 +254,7 @@
       // 主机列表尚不支持云维度、可用区名称和标签 ID，不能生成看似有效却丢条件的链接。
       const canDrill = ['resource_type', 'city', 'device_class'].includes(groupBy.value)
         && !filters.value.bk_cloud_region && !filters.value.bk_cloud_zone_list && !filters.value.subzones && !filters.value.labels
-        && (metric.key === 'total' || metric.key === 'unused') && value !== null && value > 0
+        && value !== null && Number.isFinite(value) && value !== 0
         && (inventoryRow.group_value !== '' || groupBy.value === 'resource_type');
       const count = h(canDrill ? 'button' : 'span', {
         class: [canDrill ? 'inventory-count-link' : '', metric.key === 'net' && value !== null ? value > 0 ? 'inventory-positive' : value < 0 ? 'inventory-negative' : '' : ''],
@@ -270,7 +274,7 @@
         metric.key.startsWith('idle_gt_') ? h('span', { class: 'inventory-ratio' }, formatRatio(value !== null && unused ? Math.round((value / unused) * 1000) / 10 : null)) : null,
       ]);
     },
-    minWidth: metric.key.startsWith('idle_gt_') ? 150 : 100,
+    minWidth: metric.key.startsWith('idle_gt_') ? 150 : ['fromOtherPool', 'toOtherPool'].includes(metric.key) ? 140 : 100,
     sorter: true,
     title: `${metric.group === 'incoming' ? '+ ' : metric.group === 'outgoing' ? '− ' : ''}${metric.label}`,
   });
@@ -338,7 +342,9 @@
     }
   };
   const applyScope = async (value: InventoryFilters) => {
-    if (await fetchData(value)) isScopeShow.value = false;
+    if (!(await fetchData(value))) {
+      throw new Error('Inventory scope query failed');
+    }
   };
   const removeFilter = (name: keyof InventoryFilters) => {
     if (loading.value) return;
@@ -387,6 +393,28 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+    }
+
+    .inventory-scope-edit {
+      max-width: 180px;
+      padding: 0;
+      overflow: hidden;
+      font: inherit;
+      color: inherit;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+      background: transparent;
+      border: none;
+
+      &:hover,
+      &:focus-visible {
+        color: #3a84ff;
+      }
+
+      &:disabled {
+        cursor: not-allowed;
       }
     }
 
