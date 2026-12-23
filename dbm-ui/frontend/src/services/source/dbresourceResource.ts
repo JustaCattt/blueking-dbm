@@ -12,6 +12,7 @@
  */
 
 import DbResourceModel from '@services/model/db-resource/DbResource';
+import InventoryModel, { type InventoryCounts, type InventoryGroupData } from '@services/model/db-resource/inventory';
 import OperationModel from '@services/model/db-resource/Operation';
 import SummaryModel from '@services/model/db-resource/summary';
 import type { HostInfo, ListBase } from '@services/types';
@@ -21,6 +22,65 @@ import { DBTypes, MachineEvents } from '@common/const';
 import http, { type IRequestPayload } from '../http';
 
 const path = '/apis/dbresource/resource';
+
+export type InventoryGroupBy = 'resource_type' | 'city' | 'sub_zone' | 'device_class' | 'bk_cloud_region' | 'bk_cloud_zone';
+export type InventoryTimeRange = 7 | 30 | 90;
+
+export interface InventoryFilters {
+  agent_status?: boolean;
+  bk_cloud_ids?: string;
+  bk_cloud_region?: string;
+  bk_cloud_zone_list?: string;
+  city?: string;
+  cpu?: string;
+  device_class?: string;
+  disk?: string;
+  disk_type?: string;
+  for_biz?: number;
+  hosts?: string;
+  labels?: string;
+  mem?: string;
+  mount_point?: string;
+  os_names?: string;
+  os_type?: string;
+  resource_type?: string;
+  spec_id?: number;
+  subzone_ids?: string;
+  subzones?: string;
+}
+
+// UI 保持逗号分隔字符串，仅在请求边界转换为文档中的数组。
+const inventoryRequestFilters = (params: InventoryFilters) => {
+  const arrayFields = ['hosts', 'resource_type', 'city', 'subzone_ids', 'subzones', 'bk_cloud_region', 'bk_cloud_zone_list', 'device_class', 'labels', 'os_names', 'bk_cloud_ids'];
+  return Object.fromEntries(Object.entries(params).map(([name, value]) => {
+    if (!arrayFields.includes(name) || typeof value !== 'string') {
+      return [name, value];
+    }
+    const items = value.split(',').map((item) => item.trim()).filter(Boolean);
+    return [name, name === 'bk_cloud_ids' ? items.map(Number) : items];
+  }));
+};
+
+// 库存概览不传时间范围，切换进出时段不改变当前库存口径。
+export function getInventoryOverview(params: InventoryFilters) {
+  return http.post<{ stat_time: string } & InventoryCounts>(`${path}/inventory_overview/`, inventoryRequestFilters(params));
+}
+
+export function getInventoryGroups(params: { group_by: InventoryGroupBy; time_range?: InventoryTimeRange } & InventoryFilters) {
+  const { group_by: groupBy, time_range: timeRange, ...filters } = params;
+  return http.post<{
+    group_by: InventoryGroupBy;
+    groups: InventoryGroupData[];
+    stat_time: string;
+  }>(`${path}/inventory_groups/`, {
+    ...inventoryRequestFilters(filters),
+    group_by: groupBy,
+    time_range: timeRange,
+  }).then((data) => ({
+    ...data,
+    groups: data.groups.map((item) => new InventoryModel(item)),
+  }));
+}
 
 /**
  * 资源删除

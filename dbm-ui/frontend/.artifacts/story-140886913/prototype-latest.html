@@ -1,0 +1,3185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>资源池 - 库存与闲置分析</title>
+    <style>
+        :root {
+            /* Brand */
+            --ui-primary: #3a84ff;
+            --ui-primary-hover: #5594fa;
+            --ui-primary-active: #2c77f4;
+            --ui-primary-light: #e1ecff;
+
+            /* Functional */
+            --ui-success: #2dcb56;
+            --ui-success-hover: #45e35f;
+            --ui-success-active: #1ab943;
+            --ui-success-light: #f2fff4;
+            --ui-warning: #ff9c01;
+            --ui-warning-hover: #ffb848;
+            --ui-warning-active: #eb9000;
+            --ui-warning-light: #fff4e2;
+            --ui-danger: #ea3636;
+            --ui-danger-hover: #ff5656;
+            --ui-danger-active: #db2626;
+            --ui-danger-light: #ffeded;
+            --ui-info: #63656e;
+            --ui-info-light: #f5f6fa;
+
+            /* Text */
+            --ui-text-primary: #313238;
+            --ui-text-secondary: #63656e;
+            --ui-text-placeholder: #979ba5;
+            --ui-text-disabled: #c4c6cc;
+            --ui-text-anti: #ffffff;
+            --ui-text-link: #3a84ff;
+
+            /* Background & surface */
+            --ui-bg: #ffffff;
+            --ui-bg-page: #fafbfd;
+            --ui-bg-subtle: #f9fafd;
+            --ui-bg-hover: #f5f7fa;
+            --ui-bg-active: #f0f1f5;
+            --ui-bg-component: #eaebf0;
+            --ui-mask: rgba(0, 0, 0, 0.6);
+
+            /* Border */
+            --ui-border: #dcdee5;
+            --ui-border-light: #eaebf0;
+
+            /* Radius */
+            --ui-radius-sm: 2px;
+            --ui-radius-md: 3px;
+            --ui-radius-lg: 4px;
+            --ui-radius-round: 999px;
+            --ui-radius-circle: 50%;
+
+            /* Spacing (4px grid) */
+            --ui-space-1: 4px;
+            --ui-space-2: 8px;
+            --ui-space-3: 12px;
+            --ui-space-4: 16px;
+            --ui-space-5: 20px;
+            --ui-space-6: 24px;
+            --ui-space-8: 32px;
+
+            /* Control height */
+            --ui-control-sm: 26px;
+            --ui-control-md: 32px;
+            --ui-control-lg: 40px;
+
+            /* Button min-width */
+            --ui-btn-width-sm: 48px;
+            --ui-btn-width-md: 64px;
+            --ui-btn-width-lg: 80px;
+
+            /* Typography */
+            --ui-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --ui-font-sm: 12px;
+            --ui-font-md: 14px;
+            --ui-font-lg: 16px;
+            --ui-font-title: 18px;
+            --ui-font-heading: 20px;
+            --ui-line-sm: 16px;
+            --ui-line-md: 20px;
+            --ui-line-lg: 22px;
+            --ui-font-weight-medium: 500;
+            --ui-font-weight-bold: 600;
+
+            /* Elevation */
+            --ui-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+            --ui-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.05);
+            --ui-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12), 0 8px 16px rgba(0, 0, 0, 0.06);
+
+            /* Motion */
+            --ui-ease: cubic-bezier(0.38, 0, 0.24, 1);
+            --ui-duration: 0.2s;
+
+            /* Shell derivation */
+            --ui-shell-top: color-mix(in srgb, var(--ui-text-primary) 92%, black);
+            --ui-shell-side: color-mix(in srgb, var(--ui-text-primary) 88%, black);
+            --ui-shell-text: color-mix(in srgb, var(--ui-text-anti) 72%, transparent);
+            --ui-shell-text-active: var(--ui-text-anti);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: var(--ui-font-family);
+            background: var(--ui-bg-page);
+            height: 100vh;
+            overflow: hidden;
+            color: var(--ui-text-primary);
+        }
+
+        /* ----- 原型演示壳 ----- */
+        .prototype-shell {
+            background: var(--ui-warning-light);
+            border-bottom: 1px dashed var(--ui-warning);
+            padding: 8px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 13px;
+            color: var(--ui-warning-active);
+            z-index: 1000;
+            position: relative;
+        }
+
+        /* ----- 骨架 ----- */
+        .app-shell__top {
+            height: 52px;
+            background: var(--ui-shell-top);
+            display: flex;
+            align-items: center;
+            padding: 0 var(--ui-space-5);
+            color: var(--ui-shell-text-active);
+            flex-shrink: 0;
+            z-index: 100;
+        }
+        .app-shell__logo {
+            display: flex;
+            align-items: center;
+            gap: var(--ui-space-2);
+            font-size: var(--ui-font-md);
+            font-weight: var(--ui-font-weight-bold);
+            margin-right: var(--ui-space-8);
+        }
+        .app-shell__logo svg { color: var(--ui-primary); }
+        .app-shell__tabs { display: flex; flex: 1; }
+        .app-shell__tab {
+            padding: 0 var(--ui-space-5);
+            height: 52px;
+            line-height: 52px;
+            font-size: var(--ui-font-md);
+            color: var(--ui-shell-text);
+            cursor: pointer;
+            position: relative;
+        }
+        .app-shell__tab:hover { color: var(--ui-shell-text-active); }
+        .app-shell__tab.is-active {
+            color: var(--ui-shell-text-active);
+            background: color-mix(in srgb, var(--ui-primary) 20%, transparent);
+        }
+        .app-shell__tab.is-active::after {
+            content: '';
+            position: absolute;
+            bottom: 0; left: 0; right: 0;
+            height: 2px;
+            background: var(--ui-primary);
+        }
+        .app-shell__body { display: flex; height: calc(100vh - 52px - 35px); }
+        .app-shell__side {
+            width: 220px;
+            background: var(--ui-shell-side);
+            color: var(--ui-shell-text);
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+        .app-shell__biz {
+            padding: var(--ui-space-4) var(--ui-space-5);
+            font-size: var(--ui-font-md);
+            border-bottom: 1px solid color-mix(in srgb, var(--ui-text-primary) 80%, black);
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+        }
+        .app-shell__nav-group { margin-top: var(--ui-space-3); }
+        .app-shell__nav-label {
+            padding: var(--ui-space-2) var(--ui-space-5);
+            font-size: var(--ui-font-sm);
+            color: var(--ui-text-disabled);
+        }
+        .app-shell__nav-item {
+            padding: var(--ui-space-2) var(--ui-space-6);
+            font-size: var(--ui-font-md);
+            cursor: pointer;
+            position: relative;
+        }
+        .app-shell__nav-item:hover { color: var(--ui-shell-text-active); }
+        .app-shell__nav-item.is-active {
+            color: var(--ui-shell-text-active);
+            background: color-mix(in srgb, var(--ui-primary) 15%, transparent);
+        }
+        .app-shell__nav-item.is-active::before {
+            content: '';
+            position: absolute;
+            left: 0; top: 0; bottom: 0;
+            width: 3px;
+            background: var(--ui-primary);
+        }
+        .app-shell__main {
+            flex: 1;
+            background: var(--ui-bg-page);
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .main-content {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+        .page-header-bar {
+            padding: var(--ui-space-4) var(--ui-space-6) 0;
+            background: var(--ui-bg);
+            border-bottom: 1px solid var(--ui-border);
+            flex-shrink: 0;
+        }
+        .page-title {
+            font-size: var(--ui-font-title);
+            font-weight: var(--ui-font-weight-medium);
+            color: var(--ui-text-primary);
+            margin-bottom: var(--ui-space-3);
+        }
+
+        /* ----- 原子组件 ui-* ----- */
+        .ui-tabs__nav {
+            display: flex;
+            gap: var(--ui-space-5);
+        }
+        .ui-tabs__tab {
+            padding: var(--ui-space-3) 0;
+            border: none;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -1px;
+            background: none;
+            font-size: var(--ui-font-md);
+            line-height: var(--ui-line-md);
+            color: var(--ui-text-primary);
+            white-space: nowrap;
+            cursor: pointer;
+            transition: color var(--ui-duration) var(--ui-ease), border-color var(--ui-duration) var(--ui-ease);
+        }
+        .ui-tabs__tab:hover { color: var(--ui-primary); }
+        .ui-tabs__tab.is-active {
+            color: var(--ui-primary);
+            border-bottom-color: var(--ui-primary);
+        }
+        a.ui-tabs__tab {
+            text-decoration: none;
+            color: inherit;
+            display: inline-block;
+        }
+
+        .ui-button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: var(--ui-btn-width-md);
+            height: var(--ui-control-md);
+            padding: 0 var(--ui-space-4);
+            font-size: var(--ui-font-md);
+            white-space: nowrap;
+            border: 1px solid transparent;
+            border-radius: var(--ui-radius-md);
+            background: var(--ui-primary);
+            color: var(--ui-text-anti);
+            cursor: pointer;
+            transition: background var(--ui-duration) var(--ui-ease),
+                border-color var(--ui-duration) var(--ui-ease),
+                color var(--ui-duration) var(--ui-ease);
+        }
+        .ui-button:hover { background: var(--ui-primary-hover); }
+        .ui-button:active { background: var(--ui-primary-active); }
+        .ui-button--default {
+            background: var(--ui-bg);
+            border-color: var(--ui-border);
+            color: var(--ui-text-primary);
+        }
+        .ui-button--default:hover { background: var(--ui-bg); border-color: var(--ui-primary); color: var(--ui-primary); }
+        .ui-button--default:active { background: var(--ui-bg); border-color: var(--ui-primary-active); color: var(--ui-primary-active); }
+        .ui-button.is-text {
+            min-width: auto;
+            padding-inline: var(--ui-space-2);
+            background: transparent;
+            border-color: transparent;
+            color: var(--ui-primary);
+        }
+        .ui-button.is-text:hover { background: var(--ui-primary-light); }
+        
+        .ui-card {
+            background: var(--ui-bg);
+            border-radius: var(--ui-radius-lg);
+            box-shadow: var(--ui-shadow-sm);
+        }
+        .ui-card__header { padding: var(--ui-space-4) var(--ui-space-6); border-bottom: 1px solid var(--ui-border-light); }
+        .ui-card__title {
+            font-size: var(--ui-font-lg);
+            font-weight: var(--ui-font-weight-bold);
+            color: var(--ui-text-primary);
+        }
+        .ui-card__body {
+            padding: var(--ui-space-4) var(--ui-space-6) var(--ui-space-6);
+            color: var(--ui-text-secondary);
+            position: relative;
+        }
+
+        /* ----- 页面级样式 ----- */
+        .filter-bar {
+            padding: var(--ui-space-4) var(--ui-space-6) var(--ui-space-2);
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--ui-space-2);
+            background: var(--ui-bg);
+        }
+        .ui-condition-filter__tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--ui-space-2);
+            min-height: var(--ui-control-md);
+            align-items: center;
+            min-width: 0;
+        }
+        .ui-condition-filter__tag {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--ui-space-1);
+            padding: 0 var(--ui-space-2);
+            min-height: var(--ui-control-sm);
+            background: var(--ui-bg-active);
+            border-radius: var(--ui-radius-md);
+            color: var(--ui-text-secondary);
+            font-size: var(--ui-font-sm);
+        }
+        .ui-condition-filter__remove {
+            border: 0;
+            background: none;
+            color: inherit;
+            cursor: pointer;
+        }
+        .ui-condition-filter__remove:hover { color: var(--ui-primary); }
+        .ui-condition-filter__ip {
+            min-width: 0;
+            max-width: min(100%, calc(var(--ui-control-md) * 12));
+            white-space: nowrap;
+        }
+        .ui-sideslider {
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+            visibility: hidden;
+            transition: visibility 0s var(--ui-duration);
+        }
+        .ui-sideslider.is-open { visibility: visible; transition-delay: 0s; }
+        .ui-sideslider__overlay {
+            position: absolute;
+            inset: 0;
+            background: color-mix(in srgb, var(--ui-mask) 30%, transparent);
+            opacity: 0;
+            transition: opacity var(--ui-duration) var(--ui-ease);
+        }
+        .ui-sideslider.is-open .ui-sideslider__overlay { opacity: 1; }
+        .ui-sideslider__panel {
+            position: absolute;
+            inset: 0 0 0 auto;
+            display: flex;
+            flex-direction: column;
+            width: min(100%, 400px);
+            background: var(--ui-bg);
+            box-shadow: var(--ui-shadow-lg);
+            transform: translateX(100%);
+            transition: transform var(--ui-duration) var(--ui-ease);
+        }
+        .ui-sideslider.is-open .ui-sideslider__panel { transform: translateX(0); }
+        @media (prefers-reduced-motion: reduce) {
+            .ui-sideslider, .ui-sideslider__panel, .ui-sideslider__overlay { transition: none; }
+        }
+        .ui-sideslider__header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex: none;
+            height: calc(var(--ui-control-md) + var(--ui-space-5));
+            padding: 0 var(--ui-space-6);
+            border-bottom: 1px solid var(--ui-border);
+        }
+        .ui-sideslider__title { font-size: var(--ui-font-title); font-weight: var(--ui-font-weight-medium); color: var(--ui-text-primary); }
+        .ui-sideslider__handle {
+            display: inline-grid;
+            place-items: center;
+            width: var(--ui-control-sm);
+            height: var(--ui-control-sm);
+            border: 0;
+            background: transparent;
+            color: var(--ui-text-secondary);
+            font-size: var(--ui-font-title);
+            cursor: pointer;
+        }
+        .ui-sideslider__handle:hover { color: var(--ui-primary); }
+        .ui-sideslider__body {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: var(--ui-space-5) var(--ui-space-6);
+        }
+        .ui-sideslider__footer {
+            display: flex;
+            align-items: center;
+            gap: var(--ui-space-2);
+            flex: none;
+            height: calc(var(--ui-control-md) + var(--ui-space-4));
+            padding: 0 var(--ui-space-6);
+            border-top: 1px solid var(--ui-border);
+        }
+        .filter-drawer__row { display: grid; gap: var(--ui-space-1); }
+        .filter-drawer__row label { color: var(--ui-text-secondary); }
+        .filter-drawer__row .ui-select__control {
+            width: 100%;
+            height: var(--ui-control-md);
+            padding: 0 var(--ui-space-3);
+            border: 1px solid var(--ui-border);
+            border-radius: var(--ui-radius-md);
+            background: var(--ui-bg);
+            color: var(--ui-text-primary);
+            font: inherit;
+        }
+        .filter-drawer__row .ui-select__control:disabled {
+            background: var(--ui-bg-subtle);
+            color: var(--ui-text-disabled);
+            cursor: not-allowed;
+        }
+        [hidden] { display: none !important; }
+
+        .stats-scope {
+            display: flex;
+            align-items: center;
+            gap: var(--ui-space-1);
+            color: var(--ui-text-secondary);
+            font-size: var(--ui-font-sm);
+        }
+        .stats-scope__label, .stats-scope__actions { flex: none; }
+        .stats-scope__actions, .stats-scope__conditions {
+            display: flex;
+            align-items: center;
+            gap: var(--ui-space-1);
+        }
+        .stats-scope__conditions { flex: 0 1 auto; min-width: 0; }
+        .stats-scope__conditions .ui-condition-filter__tags { flex-wrap: nowrap; }
+        .stats-scope__conditions .ui-condition-filter__tag { flex: none; white-space: nowrap; }
+        .stats-scope__conditions .ui-condition-filter__ip {
+            flex: 0 1 auto;
+            min-width: min(100%, calc(var(--ui-control-md) * 3));
+        }
+        .stats-scope__conditions .ui-condition-filter__remove { flex: none; }
+        .stats-scope__overflow > .host-list__menu {
+            max-block-size: calc(var(--ui-control-md) * 10);
+            max-inline-size: min(calc(var(--ui-control-md) * 12), 70vw);
+            overflow-y: auto;
+        }
+        .stats-scope__overflow .host-list__ip-batch > summary { white-space: nowrap; }
+        .stats-scope__overflow .host-list__menu .host-list__ip-values {
+            position: static;
+            min-width: 0;
+            border: 0;
+            box-shadow: none;
+        }
+        .stats-scope .ui-button { height: var(--ui-control-sm); font-size: inherit; }
+        .stats-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--ui-space-4);
+            padding: 0 var(--ui-space-6) var(--ui-space-4);
+            background: var(--ui-bg);
+        }
+        .stats-bar .ui-card--bordered { border: 1px solid var(--ui-border); }
+        .stats-bar .ui-card--shadow-never { box-shadow: none; }
+        .overview-card { min-inline-size: 0; }
+        .overview-card--total {
+            flex: 1 1 calc(var(--ui-btn-width-lg) * 2);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .overview-card--available {
+            flex: 4 1 calc(var(--ui-btn-width-lg) * 6);
+            container: available-metrics / inline-size;
+        }
+        .overview-card > .ui-card__header {
+            padding: var(--ui-space-3) var(--ui-space-5) 0;
+            border-bottom: 0;
+        }
+        .overview-card > .ui-card__body {
+            padding: var(--ui-space-2) var(--ui-space-5) var(--ui-space-3);
+        }
+        .overview-card__metrics {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            row-gap: var(--ui-space-3);
+            margin: 0;
+        }
+        .overview-card__metric {
+            display: grid;
+            gap: var(--ui-space-1);
+            padding-inline: var(--ui-space-3);
+        }
+        .overview-card__metric:first-child { padding-inline-start: 0; }
+        .overview-card__metric + .overview-card__metric { border-inline-start: 1px solid var(--ui-border-light); }
+        .stat-value {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            column-gap: var(--ui-space-2);
+            margin: 0;
+            font-size: calc(var(--ui-font-md) * 2);
+            font-weight: var(--ui-font-weight-bold);
+            line-height: 1.15;
+            color: var(--ui-text-primary);
+            font-variant-numeric: tabular-nums;
+        }
+        .stat-value.danger { color: var(--ui-danger); }
+        .stat-value.warning { color: var(--ui-warning); }
+        .stat-value.warning-deep { color: var(--ui-danger-hover); }
+        .stat-percent { font-size: var(--ui-font-sm); font-weight: normal; color: var(--ui-text-placeholder); }
+        .stat-unit { font-size: var(--ui-font-sm); font-weight: normal; color: var(--ui-text-secondary); }
+        .stat-label { font-size: var(--ui-font-sm); color: var(--ui-text-secondary); }
+        @container available-metrics (25rem < width <= 42rem) {
+            .overview-card__metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .overview-card__metric:nth-child(3n + 1) { padding-inline-start: 0; border-inline-start: 0; }
+        }
+        @container available-metrics (17rem < width <= 25rem) {
+            .overview-card__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .overview-card__metric:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
+        }
+        @container available-metrics (max-width: 17rem) {
+            .overview-card__metrics { grid-template-columns: minmax(0, 1fr); }
+            .overview-card__metrics > .overview-card__metric { padding-inline-start: 0; border-inline-start: 0; }
+        }
+        
+        .summary-container {
+            padding: var(--ui-space-4) var(--ui-space-6);
+            flex: 1;
+            min-width: 0;
+        }
+        .summary-toolbar {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: var(--ui-space-2) var(--ui-space-4);
+        }
+        .summary-toolbar { margin-bottom: var(--ui-space-4); }
+        .summary-toolbar__tools, .summary-toolbar__period { display: flex; align-items: center; gap: var(--ui-space-2); }
+        .summary-toolbar__tools { margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; }
+        .summary-toolbar__coverage { color: var(--ui-text-secondary); font-size: var(--ui-font-sm); }
+        .summary-container > .ui-card > .ui-card__body { padding-inline: var(--ui-space-4); }
+        .summary-table-wrap { overflow-x: auto; }
+        .summary-table-wrap .ui-table { border-collapse: separate; border-spacing: 0; }
+        .summary-table-wrap .ui-table__cell { padding-inline: var(--ui-space-2); }
+        .summary-table-wrap .ui-table__cell:first-child { padding-inline-start: var(--ui-space-3); }
+        .summary-table-wrap .summary-table__number:nth-last-child(2) { padding-inline-end: var(--ui-space-3); }
+        .ui-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: var(--ui-font-md);
+            color: var(--ui-text-secondary);
+        }
+        .ui-table__cell {
+            padding: var(--ui-space-3) var(--ui-space-4);
+            text-align: left;
+            border-bottom: 1px solid var(--ui-border-light);
+        }
+        .ui-table__header .ui-table__cell { font-weight: normal; color: var(--ui-text-primary); }
+        .ui-table__header--filled .ui-table__cell { background: var(--ui-bg-page); }
+        .ui-table__row:hover .ui-table__cell { background: var(--ui-bg-hover); }
+        .summary-table-wrap .ui-table__cell--group {
+            text-align: center;
+            white-space: nowrap;
+            font-weight: var(--ui-font-weight-bold);
+            background: var(--ui-bg-hover);
+        }
+        #summary-dimension { width: 10rem; }
+        .summary-table__group, #summary-dimension {
+            position: sticky;
+            left: 0;
+            z-index: 1;
+            font-weight: normal;
+            white-space: nowrap;
+            border-right: 1px solid var(--ui-border-light);
+        }
+        .summary-table__group { background: var(--ui-bg); }
+        .summary-table__flow-start { border-left: 1px solid var(--ui-border); }
+        .summary-table-wrap tfoot .ui-table__cell { background: var(--ui-bg-subtle); font-weight: var(--ui-font-weight-bold); }
+        .summary-table-wrap .summary-table__settings {
+            width: var(--ui-control-lg);
+            padding: 0;
+            text-align: center;
+            position: sticky;
+            right: 0;
+            z-index: 2;
+            background: var(--ui-bg-page);
+            border-left: 1px solid var(--ui-border-light);
+        }
+        .summary-table__settings .ui-button {
+            width: var(--ui-control-lg);
+            height: var(--ui-control-lg);
+            padding: 0;
+            color: var(--ui-text-secondary);
+            font-size: var(--ui-font-title);
+        }
+        .summary-table__settings .ui-button:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ui-primary); }
+        .summary-table-wrap .summary-table__spacer { padding: 0; width: var(--ui-control-lg); }
+        .summary-table-wrap [data-font-size="large"] { font-size: var(--ui-font-lg); }
+        .summary-table-wrap [data-font-size="large"] .summary-table__percent { font-size: var(--ui-font-md); }
+        .summary-table-wrap [data-row-size="mini"] { --row-padding: var(--ui-space-1); }
+        .summary-table-wrap [data-row-size="small"] { --row-padding: var(--ui-space-2); }
+        .summary-table-wrap [data-row-size="large"] { --row-padding: var(--ui-space-4); }
+        .summary-table-wrap :is(tbody, tfoot) .ui-table__cell { padding-block: var(--row-padding, var(--ui-space-3)); }
+        .column-settings {
+            position: fixed;
+            inset: auto;
+            margin: 0;
+            padding: 0;
+            width: min(18rem, 96vw);
+            max-height: min(33rem, 96vh);
+            border: 1px solid var(--ui-border);
+            border-radius: var(--ui-radius-sm);
+            box-shadow: var(--ui-shadow-md);
+            color: var(--ui-text-secondary);
+            font-size: var(--ui-font-md);
+            background: var(--ui-bg);
+            overflow: hidden;
+        }
+        .column-settings:popover-open, .column-settings .ui-tabs, .column-settings__fields {
+            display: flex; flex-direction: column; min-height: 0;
+        }
+        .column-settings .ui-tabs__nav { gap: 0; border: 0; }
+        .column-settings .ui-tabs__tab {
+            flex: 1;
+            height: var(--ui-control-lg);
+            padding: 0;
+            margin: 0;
+            border: 0;
+            background: var(--ui-bg-active);
+            color: var(--ui-text-secondary);
+        }
+        .column-settings .ui-tabs__tab.is-active { background: var(--ui-bg); color: var(--ui-primary); }
+        .column-settings .ui-tabs__tab:hover { color: var(--ui-primary); }
+        .column-settings__fields { height: 27rem; }
+        .column-settings .column-settings__search {
+            margin: var(--ui-space-3) var(--ui-space-4) var(--ui-space-2);
+            width: auto;
+            padding-inline: var(--ui-space-2);
+            align-items: center;
+            color: var(--ui-text-disabled);
+            border-bottom: 1px solid var(--ui-border);
+        }
+        .column-settings__search:focus-within { border-color: var(--ui-primary); }
+        .column-settings__search .ui-input__inner {
+            min-width: 0; padding-inline: var(--ui-space-2) 0; border: 0; font-size: var(--ui-font-sm);
+        }
+        .column-settings__search .ui-input__inner::placeholder { color: var(--ui-text-disabled); }
+        .column-settings__list, .column-settings__appearance {
+            overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+            scrollbar-color: var(--ui-border) transparent;
+        }
+        .column-settings__list { padding-bottom: var(--ui-space-2); }
+        .column-settings__heading, .column-settings__item {
+            display: flex;
+            align-items: center;
+            min-height: var(--ui-control-md);
+            padding-inline: var(--ui-space-4);
+        }
+        .column-settings__heading { color: var(--ui-text-primary); font-weight: var(--ui-font-weight-medium); }
+        .column-settings__group { margin-top: var(--ui-space-1); }
+        .column-settings__group .column-settings__item { padding-left: calc(var(--ui-space-4) + var(--ui-font-md) + var(--ui-space-2)); }
+        .column-settings__item:hover, .column-settings__heading:hover { background: var(--ui-bg-hover); }
+        .column-settings__item.is-target { box-shadow: inset 0 2px var(--ui-primary); }
+        .column-settings__item.is-after { box-shadow: inset 0 -2px var(--ui-primary); }
+        .column-settings__grip {
+            display: grid; place-items: center;
+            width: var(--ui-control-sm); height: var(--ui-control-sm);
+            margin-right: calc(-1 * var(--ui-space-2));
+            color: var(--ui-text-disabled);
+            cursor: grab; user-select: none;
+        }
+        .column-settings__grip::before {
+            content: ""; width: var(--ui-space-2); height: var(--ui-space-3);
+            background: radial-gradient(circle, currentColor 1px, transparent 1px) 0 0 / var(--ui-space-1) var(--ui-space-1);
+        }
+        .column-settings__grip:hover { color: var(--ui-text-secondary); }
+        .column-settings__grip:active { cursor: grabbing; }
+        .column-settings .ui-checkbox {
+            display: inline-flex; flex: 1; align-items: center; gap: var(--ui-space-2);
+            min-height: var(--ui-control-md); cursor: pointer; position: relative;
+        }
+        .column-settings .ui-checkbox:hover .ui-checkbox__inner { border-color: var(--ui-primary); }
+        .column-settings .ui-checkbox:has(:disabled) { cursor: not-allowed; }
+        .column-settings .ui-checkbox__native:disabled + .ui-checkbox__inner {
+            border-color: var(--ui-border); background: var(--ui-bg-hover);
+        }
+        .column-settings .ui-checkbox__native:disabled + .ui-checkbox__inner .ui-checkbox__tick { stroke: var(--ui-border); }
+        .column-settings__empty { text-align: center; margin-block: var(--ui-space-6); color: var(--ui-text-placeholder); }
+        .column-settings__appearance { padding: var(--ui-space-5) var(--ui-space-4); }
+        .column-settings__appearance fieldset { border: 0; }
+        .column-settings__appearance fieldset + fieldset { margin-top: var(--ui-space-5); }
+        .column-settings__appearance legend { margin-bottom: var(--ui-space-2); }
+        .column-settings__appearance .ui-radio-btn {
+            flex: 1; position: relative; text-align: center; padding: var(--ui-space-1) 0; cursor: pointer;
+        }
+        .column-settings__appearance .ui-radio__native { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .column-settings__appearance .ui-radio-btn:has(:checked) {
+            background: var(--ui-bg); color: var(--ui-primary); box-shadow: var(--ui-shadow-sm);
+        }
+        .column-settings__appearance .ui-radio-btn:focus-within { outline: 1px solid var(--ui-primary); }
+        .column-settings__footer {
+            display: flex; flex-wrap: wrap; gap: var(--ui-space-2); justify-content: flex-end;
+            padding: var(--ui-space-3) var(--ui-space-4); border-top: 1px solid var(--ui-border-light);
+        }
+        .column-settings__notice { width: 100%; font-size: var(--ui-font-sm); }
+        #column-status { color: var(--ui-danger); }
+        #column-status:empty { display: none; }
+        #column-save:disabled { background: var(--ui-primary); color: var(--ui-text-anti); opacity: .5; }
+        .summary-table__number {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .summary-table__sort {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--ui-space-1);
+            border: 0;
+            background: transparent;
+            padding: 0;
+            color: inherit;
+            font: inherit;
+            cursor: pointer;
+        }
+        .summary-table__sort:hover { color: var(--ui-primary); }
+        .ui-table__sort-icon { color: var(--ui-text-secondary); }
+        .ui-table__cell[aria-sort] .ui-table__sort-icon { color: var(--ui-primary); }
+        .summary-table__count { color: var(--ui-primary); text-decoration: none; }
+        .summary-table__count:hover { text-decoration: underline; }
+        .summary-table__percent { color: var(--ui-text-secondary); font-size: var(--ui-font-sm); }
+        .summary-toolbar__period .ui-select__control {
+            width: auto;
+            height: var(--ui-control-md);
+            padding: 0 var(--ui-space-2);
+            border: 1px solid var(--ui-border);
+            border-radius: var(--ui-radius-md);
+            font-size: var(--ui-font-sm);
+            color: var(--ui-text-primary);
+            background: var(--ui-bg);
+            cursor: pointer;
+        }
+        .summary-table-wrap [data-direction="positive"] { color: var(--ui-primary-active); }
+        .summary-table-wrap [data-direction="negative"] { color: var(--ui-warning-active); }
+        .summary-table__empty { padding: var(--ui-space-8) var(--ui-space-4); text-align: center; }
+        .ui-radio-group { display: flex; flex-wrap: wrap; background: var(--ui-bg-subtle); border-radius: var(--ui-radius-sm); padding: 2px; border: 1px solid var(--ui-border); }
+        .ui-radio-btn {
+            padding: 4px 16px; font-size: var(--ui-font-md); color: var(--ui-text-secondary); cursor: pointer; border-radius: 2px;
+            border: 0; background: transparent; font-family: inherit;
+        }
+        .ui-radio-btn.is-active { background: var(--ui-bg); box-shadow: var(--ui-shadow-sm); color: var(--ui-text-primary); font-weight: var(--ui-font-weight-medium); }
+        .host-list { padding: var(--ui-space-4) var(--ui-space-6); min-width: 0; }
+        .host-list__toolbar, .host-list__tools, .host-list__search, .host-list__applied, .host-list__footer {
+            display: flex;
+            align-items: center;
+            gap: var(--ui-space-2);
+        }
+        .host-list__toolbar { justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--ui-space-3); }
+        .host-list__tools { flex-wrap: wrap; }
+        .host-list__search { flex: 1 1 min(100%, 264px); justify-content: flex-end; min-width: 0; }
+        .host-list__search > button, .host-list__overflow { flex: none; }
+        .host-list__quick {
+            display: flex;
+            align-items: center;
+            position: relative;
+            flex: 0 1 min(32vw, 260px);
+            min-width: min(24vw, 112px);
+        }
+        .host-list__quick [data-action="host-clear-ip"] {
+            position: absolute;
+            inset-inline-end: var(--ui-space-1);
+            height: var(--ui-control-sm);
+        }
+        .ui-input { display: inline-flex; min-width: 0; width: 100%; }
+        .ui-input__inner {
+            width: 100%;
+            height: var(--ui-control-md);
+            padding: 0 var(--ui-space-3);
+            font: inherit;
+            color: var(--ui-text-primary);
+            background: var(--ui-bg);
+            border: 1px solid var(--ui-border);
+            border-radius: var(--ui-radius-md);
+        }
+        .ui-input__inner::placeholder { color: var(--ui-text-placeholder); }
+        .ui-input__inner:focus { outline: none; border-color: var(--ui-primary); }
+        .host-list__quick .ui-input__textarea {
+            display: block;
+            padding-block: calc((var(--ui-control-md) - var(--ui-line-md)) / 2 - 1px);
+            padding-inline-end: var(--ui-space-8);
+            line-height: var(--ui-line-md);
+            white-space: pre;
+            resize: none;
+        }
+        @media (max-width: 760px) {
+            .host-list__search { flex-basis: 100%; }
+            .host-list__quick { flex-basis: min(27vw, 260px); }
+        }
+        .host-list__applied { margin-bottom: var(--ui-space-3); }
+        .host-list__applied-label { flex: none; color: var(--ui-text-secondary); font-size: var(--ui-font-sm); }
+        .host-list__applied-clear { flex: none; }
+        .host-list__applied .ui-condition-filter__tags { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+        .host-list__applied .ui-condition-filter__tag { flex: none; white-space: nowrap; }
+        .host-list__applied .host-list__ip-pill {
+            flex: 0 1 auto;
+            min-width: 0;
+            max-width: min(50%, calc(var(--ui-control-md) * 12));
+        }
+        .host-list__ip-batch { min-width: 0; }
+        .host-list__ip-batch summary {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: var(--ui-control-sm);
+            cursor: pointer;
+        }
+        .host-list__applied .ui-condition-filter__remove { flex: none; }
+        .host-list__overflow, .host-list__action { position: relative; }
+        .host-list__overflow summary, .host-list__action summary { list-style: none; }
+        .host-list__overflow summary::-webkit-details-marker, .host-list__action summary::-webkit-details-marker { display: none; }
+        .host-list__action summary[aria-disabled="true"] {
+            background: var(--ui-bg-subtle);
+            border-color: var(--ui-border);
+            color: var(--ui-text-disabled);
+            cursor: not-allowed;
+        }
+        .host-list__menu {
+            position: absolute;
+            z-index: 20;
+            top: 100%;
+            inset-inline-start: 0;
+            min-width: max-content;
+            padding: var(--ui-space-1);
+            margin-top: var(--ui-space-1);
+            border: 1px solid var(--ui-border-light);
+            border-radius: var(--ui-radius-md);
+            background: var(--ui-bg);
+            box-shadow: var(--ui-shadow-md);
+            font-size: var(--ui-font-sm);
+        }
+        .host-list__overflow .host-list__menu {
+            inset-inline: auto 0;
+            min-width: min(240px, 60vw);
+            display: grid;
+            gap: var(--ui-space-1);
+            padding: var(--ui-space-2);
+        }
+        .host-list__overflow:not([open]) .host-list__menu { display: none; }
+        .host-list__overflow .host-list__menu .ui-condition-filter__tag { white-space: normal; }
+        .host-list__ip-values {
+            max-block-size: calc(var(--ui-control-md) * 8);
+            margin-bottom: 0;
+            padding: var(--ui-space-2) var(--ui-space-3);
+            overflow-y: auto;
+            list-style: none;
+        }
+        .host-list__ip-values li { line-height: var(--ui-control-sm); }
+        .host-list__menu .ui-button { display: flex; width: 100%; justify-content: flex-start; }
+        .host-list__table { overflow-x: auto; background: var(--ui-bg); }
+        .host-list__table .ui-table__cell { padding-block: var(--ui-space-2); white-space: nowrap; }
+        .host-list__table .ui-table__cell--check { width: var(--ui-control-lg); }
+        .host-list__ownership { display: inline-flex; gap: var(--ui-space-1); }
+        .host-list__ownership-tag {
+            padding: var(--ui-space-1) var(--ui-space-2);
+            border-radius: var(--ui-radius-sm);
+            background: color-mix(in srgb, var(--ui-success) 16%, var(--ui-bg));
+            color: var(--ui-text-primary);
+            font-size: var(--ui-font-sm);
+        }
+        .host-list__footer {
+            justify-content: space-between;
+            flex-wrap: wrap;
+            padding-top: var(--ui-space-3);
+            color: var(--ui-text-secondary);
+            font-size: var(--ui-font-sm);
+        }
+        .ui-pagination { display: inline-flex; align-items: center; gap: var(--ui-space-1); }
+        .ui-pagination__arrow, .ui-pagination__page {
+            min-width: var(--ui-control-md);
+            height: var(--ui-control-md);
+            padding-inline: var(--ui-space-2);
+            font: inherit;
+            color: inherit;
+            background: transparent;
+            border: 0;
+            border-radius: var(--ui-radius-md);
+            cursor: pointer;
+        }
+        .ui-pagination__page:hover, .ui-pagination__arrow:hover:not(:disabled) { background: var(--ui-primary-light); }
+        .ui-pagination__page.is-active { background: var(--ui-primary); color: var(--ui-text-anti); }
+        .ui-pagination__arrow:disabled, .ui-button:disabled { color: var(--ui-text-disabled); cursor: not-allowed; }
+        .host-drawer__favorites, .host-drawer__field-title { display: flex; align-items: center; gap: var(--ui-space-2); }
+        .host-drawer__favorites { position: relative; }
+        .host-drawer__favorites .ui-select__control { min-width: 0; flex: 1; }
+        .host-drawer__favorite-popover {
+            position: absolute;
+            z-index: 1;
+            inset-inline-end: 0;
+            top: calc(100% + var(--ui-space-2));
+            width: min(100%, 300px);
+            padding: var(--ui-space-5);
+            border: 1px solid var(--ui-border-light);
+            border-radius: var(--ui-radius-lg);
+            background: var(--ui-bg);
+            box-shadow: var(--ui-shadow-md);
+        }
+        .host-drawer__favorite-popover::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            inset-inline-end: calc(var(--ui-control-md) + var(--ui-space-2));
+            width: var(--ui-space-3);
+            height: var(--ui-space-3);
+            transform: translateY(-50%) rotate(45deg);
+            border-top: 1px solid var(--ui-border-light);
+            border-left: 1px solid var(--ui-border-light);
+            background: var(--ui-bg);
+        }
+        .host-drawer__favorite-title {
+            margin-bottom: var(--ui-space-4);
+            font-size: var(--ui-font-lg);
+            font-weight: var(--ui-font-weight-medium);
+        }
+        .host-drawer__favorite-required { color: var(--ui-danger); }
+        .host-drawer__favorite-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: var(--ui-space-2);
+            margin-top: var(--ui-space-4);
+        }
+        .host-drawer__fields { display: grid; gap: var(--ui-space-4); margin-top: var(--ui-space-4); }
+        .host-drawer__rows {
+            display: grid;
+            gap: var(--ui-space-2);
+        }
+        .host-business { position: relative; }
+        .host-business .ui-select__control {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            cursor: pointer;
+        }
+        .host-business .ui-select__placeholder { color: var(--ui-text-placeholder); }
+        .host-business .ui-select__arrow {
+            border-inline: var(--ui-space-1) solid transparent;
+            border-top: var(--ui-space-1) solid var(--ui-text-placeholder);
+        }
+        .host-business.is-open .ui-select__arrow { transform: rotate(180deg); }
+        .host-business .ui-select__menu {
+            position: absolute;
+            inset-inline: 0;
+            top: 100%;
+            z-index: 1;
+            margin-top: var(--ui-space-1);
+            padding: var(--ui-space-2);
+            border: 1px solid var(--ui-border-light);
+            border-radius: var(--ui-radius-md);
+            background: var(--ui-bg);
+            box-shadow: var(--ui-shadow-md);
+        }
+        .host-business__options {
+            margin: var(--ui-space-1) 0 0;
+            padding: 0;
+            list-style: none;
+            max-block-size: min(calc(var(--ui-control-md) * 5), 28vh);
+            overflow-y: auto;
+        }
+        .host-business .ui-select__option { padding: var(--ui-space-2); cursor: pointer; }
+        .host-business .ui-select__option.is-selected { color: var(--ui-primary); background: var(--ui-primary-light); }
+        .host-business .ui-select__option:hover, .host-business .ui-select__option.is-highlighted { background: var(--ui-bg-hover); }
+        .host-business__empty { padding: var(--ui-space-2); color: var(--ui-text-secondary); }
+        .ui-button.is-text.host-drawer__more-toggle {
+            justify-self: start;
+            height: var(--ui-control-sm);
+            padding: 0;
+            border: 0;
+            background: transparent;
+        }
+        .host-drawer__more-toggle:hover { text-decoration: underline; }
+        .host-drawer__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-space-2); }
+        .host-drawer__range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--ui-space-2); }
+        .host-drawer__range .ui-input__inner { padding-inline: var(--ui-space-2); }
+        .host-drawer__range-separator { color: var(--ui-text-secondary); font-size: var(--ui-font-sm); }
+        .host-drawer__ip { margin-bottom: var(--ui-space-4); }
+        .host-drawer__ip .ui-input__textarea {
+            height: auto;
+            padding: var(--ui-space-2) var(--ui-space-3);
+            line-height: var(--ui-line-md);
+            resize: vertical;
+        }
+        .host-drawer__field-title { justify-content: space-between; }
+        .host-drawer__field-title label:last-child {
+            white-space: nowrap;
+        }
+        .host-drawer__field-title .ui-checkbox { font-size: var(--ui-font-sm); }
+        .host-list .ui-checkbox, .host-drawer__field-title .ui-checkbox {
+            display: inline-flex; align-items: center; gap: var(--ui-space-1); cursor: pointer;
+        }
+        .ui-checkbox__native { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .ui-checkbox__inner {
+            display: grid; place-items: center; width: var(--ui-font-md); height: var(--ui-font-md);
+            border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-bg);
+        }
+        .ui-checkbox__tick { width: 100%; opacity: 0; stroke: var(--ui-text-anti); fill: none; stroke-width: 1.5; }
+        .ui-checkbox__native:is(:checked, :indeterminate) + .ui-checkbox__inner {
+            background: var(--ui-primary); border-color: var(--ui-primary);
+        }
+        .ui-checkbox__native:checked + .ui-checkbox__inner .ui-checkbox__tick { opacity: 1; }
+        .ui-checkbox__native:indeterminate + .ui-checkbox__inner::after { content: '−'; color: var(--ui-text-anti); line-height: 1; }
+        .ui-checkbox__native:indeterminate + .ui-checkbox__inner .ui-checkbox__tick { display: none; }
+        .ui-checkbox__native:focus-visible + .ui-checkbox__inner { outline: 2px solid var(--ui-primary); }
+    </style>
+</head>
+<body>
+    <!-- 仅用于演示的脱离壳 -->
+    <div class="prototype-shell">
+        <span>【原型演示】资源池 > 统计视图 > 库存与闲置分析；页签可切至「补货与回收」</span>
+        <span>演示数据：当前库存、进出统计、主机列表。</span>
+    </div>
+
+    <!-- 顶栏 -->
+    <header class="app-shell__top">
+        <div class="app-shell__logo">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="5" rx="2.5" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+            数据库管理
+        </div>
+        <nav class="app-shell__tabs">
+            <div class="app-shell__tab is-active">资源管理</div>
+            <div class="app-shell__tab">服务配置</div>
+        </nav>
+        <div class="app-shell__right" style="margin-left:auto; display:flex; align-items:center; gap: 16px;">
+            <div class="app-shell__user">admin</div>
+        </div>
+    </header>
+
+    <div class="app-shell__body">
+        <!-- 侧栏 -->
+        <aside class="app-shell__side">
+            <div class="app-shell__nav-group">
+                <div class="app-shell__nav-label">资源管理</div>
+                <div class="app-shell__nav-item">资源规格管理</div>
+                <div class="app-shell__nav-item is-active">资源池</div>
+                <div class="app-shell__nav-item">故障池</div>
+                <div class="app-shell__nav-item">待回收池</div>
+                <div class="app-shell__nav-item">所有主机</div>
+            </div>
+        </aside>
+
+        <!-- 主内容区 -->
+        <main class="app-shell__main">
+            <div class="main-content">
+                <!-- 页头与 Tab -->
+                <div class="page-header-bar">
+                    <div class="page-title">资源池</div>
+                    <div class="ui-tabs">
+                        <div class="ui-tabs__nav">
+                            <a id="host-tab" class="ui-tabs__tab" href="#hosts">主机列表</a>
+                            <a id="board-tab" class="ui-tabs__tab is-active" href="#board" aria-current="page">统计视图</a>
+                            <a class="ui-tabs__tab" href="./资源池补货与回收.html">补货与回收</a>
+                        </div>
+                    </div>
+                </div>
+                
+                <section id="drilldown" class="host-list" hidden aria-label="资源池主机列表">
+                    <div class="host-list__toolbar">
+                        <div class="host-list__tools">
+                            <details class="host-list__action" id="host-batch">
+                                <summary class="ui-button ui-button--default" aria-disabled="true" tabindex="-1">批量操作 ▾</summary>
+                                <div class="host-list__menu"></div>
+                            </details>
+                            <details class="host-list__action" data-output="copy">
+                                <summary class="ui-button ui-button--default">复制 ▾</summary>
+                                <div class="host-list__menu"></div>
+                            </details>
+                            <details class="host-list__action" data-output="export">
+                                <summary class="ui-button ui-button--default">导出 ▾</summary>
+                                <div class="host-list__menu"></div>
+                            </details>
+                            <button class="ui-button ui-button--default" type="button" data-action="host-refresh">刷新数据</button>
+                            <button class="ui-button ui-button--default" type="button" data-action="host-import-history">导入记录</button>
+                        </div>
+                        <div class="host-list__search">
+                            <div class="host-list__quick">
+                                <div class="ui-input">
+                                    <textarea class="ui-input__inner ui-input__textarea" id="host-ip" rows="1" spellcheck="false"
+                                              aria-label="IP 快搜" placeholder="请输入 IP，支持批量粘贴"></textarea>
+                                </div>
+                                <button class="ui-button is-text" type="button" data-action="host-clear-ip" aria-label="清除 IP 条件" hidden>×</button>
+                            </div>
+                            <button class="ui-button ui-button--default" type="button" data-action="host-open"
+                                    aria-haspopup="dialog" aria-controls="host-drawer" aria-expanded="false">高级搜索</button>
+                        </div>
+                    </div>
+                    <div class="host-list__applied" id="host-applied" role="group" aria-labelledby="host-applied-label" hidden>
+                        <span class="host-list__applied-label" id="host-applied-label">搜索项：</span>
+                        <div class="ui-condition-filter__tag host-list__ip-pill" id="host-ip-tag" hidden>
+                            <span id="host-ip-single" hidden></span>
+                            <details class="host-list__action host-list__ip-batch" id="host-ip-batch" hidden>
+                                <summary></summary>
+                                <ul class="host-list__menu host-list__ip-values" aria-label="完整 IP 列表"></ul>
+                            </details>
+                            <button class="ui-condition-filter__remove" type="button" data-action="host-remove-filter"
+                                    data-field="ip" aria-label="移除 IP 条件">×</button>
+                        </div>
+                        <div class="ui-condition-filter__tags" id="host-tags"></div>
+                        <details class="host-list__overflow" id="host-overflow" hidden>
+                            <summary class="ui-button is-text" aria-label="查看全部高级筛选条件"></summary>
+                            <div class="host-list__menu"></div>
+                        </details>
+                        <button class="ui-button is-text host-list__applied-clear" type="button" data-action="host-clear-filters"
+                                aria-label="清空全部搜索项">清空</button>
+                    </div>
+                    <div class="host-list__table">
+                        <table class="ui-table" aria-label="资源池主机">
+                            <thead class="ui-table__header ui-table__header--filled"><tr id="host-head"></tr></thead>
+                            <tbody id="host-rows"></tbody>
+                        </table>
+                    </div>
+                    <div class="host-list__footer">
+                        <span id="host-count" role="status"></span>
+                        <nav class="ui-pagination" id="host-pages" aria-label="主机列表分页"></nav>
+                    </div>
+                </section>
+                <div id="board">
+                <!-- 二级 Tab -->
+                <div style="background: var(--ui-bg); padding: 12px 24px 0;">
+                    <div class="ui-tabs">
+                        <div class="ui-tabs__nav" style="border: none;">
+                            <button type="button" class="ui-tabs__tab" style="padding: 4px 12px; margin-right: 16px;">资源分布统计</button>
+                            <button type="button" class="ui-tabs__tab is-active" style="padding: 4px 12px;">库存与闲置分析</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 统计范围与生效条件 -->
+                <div class="filter-bar">
+                    <div class="stats-scope">
+                        <span class="stats-scope__label" id="stats-scope" role="status">统计范围：全部</span>
+                        <div class="stats-scope__conditions" id="board-applied-filters" hidden>
+                            <div id="filter-tags" class="ui-condition-filter__tags" role="group" aria-label="已选筛选条件"></div>
+                            <details class="host-list__overflow stats-scope__overflow" id="board-filter-overflow" hidden>
+                                <summary class="ui-button is-text" aria-label="查看其余统计条件"></summary>
+                                <div class="host-list__menu"></div>
+                            </details>
+                        </div>
+                        <div class="stats-scope__actions">
+                            <button class="ui-button is-text" id="filter-trigger" type="button"
+                                    aria-haspopup="dialog" aria-controls="host-drawer" aria-expanded="false">调整范围</button>
+                            <button class="ui-button is-text" id="board-clear-filters" type="button" aria-label="清空筛选条件" hidden>清空</button>
+                        </div>
+                    </div>
+                    <span id="board-search-status" role="status" hidden></span>
+                </div>
+
+                <!-- 指标卡片 -->
+                <div class="stats-bar" id="stats-area">
+                    <section class="ui-card ui-card--bordered ui-card--shadow-never overview-card overview-card--total" aria-labelledby="stock-total-title">
+                        <div class="ui-card__header">
+                            <span class="ui-card__title" id="stock-total-title">主机总数</span>
+                        </div>
+                        <div class="ui-card__body">
+                            <div class="stat-value"><span data-count="total"></span> <span class="stat-unit">台</span></div>
+                        </div>
+                    </section>
+                    <section class="ui-card ui-card--bordered ui-card--shadow-never overview-card overview-card--available" aria-labelledby="stock-available-title">
+                        <div class="ui-card__header">
+                            <span class="ui-card__title" id="stock-available-title">可申领主机</span>
+                        </div>
+                        <dl class="ui-card__body overview-card__metrics">
+                            <div class="overview-card__metric">
+                                <dt class="stat-label">总数</dt>
+                                <dd class="stat-value"><span data-count="available"></span> <span class="stat-unit">台</span></dd>
+                            </div>
+                            <div class="overview-card__metric">
+                                <dt class="stat-label">闲置 &gt; 30 天</dt>
+                                <dd class="stat-value warning">
+                                    <span data-count="30"></span>
+                                    <span class="stat-percent"></span>
+                                </dd>
+                            </div>
+                            <div class="overview-card__metric">
+                                <dt class="stat-label">闲置 &gt; 60 天</dt>
+                                <dd class="stat-value warning-deep">
+                                    <span data-count="60"></span>
+                                    <span class="stat-percent"></span>
+                                </dd>
+                            </div>
+                            <div class="overview-card__metric">
+                                <dt class="stat-label">闲置 &gt; 90 天</dt>
+                                <dd class="stat-value danger">
+                                    <span data-count="90"></span>
+                                    <span class="stat-percent"></span>
+                                </dd>
+                            </div>
+                            <div class="overview-card__metric">
+                                <dt class="stat-label">闲置 &gt; 180 天</dt>
+                                <dd class="stat-value danger">
+                                    <span data-count="180"></span>
+                                    <span class="stat-percent"></span>
+                                </dd>
+                            </div>
+                        </dl>
+                    </section>
+                </div>
+
+                <!-- 当前库存与历史进出使用不同时间口径 -->
+                <div class="summary-container">
+                    <div class="summary-toolbar">
+                        <span id="dimension-label">分析维度</span>
+                        <div class="ui-radio-group" id="dimension-switch" role="group" aria-labelledby="dimension-label">
+                            <button class="ui-radio-btn is-active" type="button" data-dimension="db" aria-pressed="true">按所属DB类型</button>
+                            <button class="ui-radio-btn" type="button" data-dimension="region" aria-pressed="false">按地域</button>
+                            <button class="ui-radio-btn" type="button" data-dimension="zone" aria-pressed="false">按可用区</button>
+                            <button class="ui-radio-btn" type="button" data-dimension="model" aria-pressed="false">按机型</button>
+                        </div>
+                        <div class="summary-toolbar__tools">
+                            <span class="summary-toolbar__coverage" id="flow-coverage" role="status" hidden>所选时段进出数据不完整</span>
+                            <label class="summary-toolbar__period">
+                                进出统计时间
+                                <select class="ui-select__control" id="flow-period">
+                                    <option value="7">近 7 天</option>
+                                    <option value="30" selected>近 30 天</option>
+                                    <option value="90">近 90 天</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                    <section class="ui-card" aria-label="库存与进出统计">
+                        <div class="ui-card__body">
+                            <div class="summary-table-wrap">
+                                <table class="ui-table" aria-label="按维度对照当前库存与进出统计" id="summary-table">
+                                    <colgroup span="1"></colgroup>
+                                    <thead class="ui-table__header ui-table__header--filled" id="summary-heading">
+                                        <tr>
+                                            <th class="ui-table__cell" scope="col" id="summary-dimension" rowspan="2">所属 DB 类型</th>
+                                        </tr>
+                                        <tr>
+                                            <th class="ui-table__cell summary-table__settings" scope="col" id="settings-heading">
+                                                <button type="button" class="ui-button is-text" id="column-open" aria-label="列设置"
+                                                        aria-haspopup="dialog" aria-controls="column-settings" aria-expanded="false">
+                                                    <svg width="1em" height="1em" viewBox="0 0 24 24" stroke="currentColor" fill="none"
+                                                         stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                                                        <path d="M10 2h4l.6 2.7 1.6.7 2.4-1.5 2.8 2.9-1.5 2.3.7 1.6 2.4.5v3.6l-2.7.6-.7 1.6 1.4 2.3-2.8 2.8-2.4-1.5-1.6.7-.5 2.3H10l-.6-2.6-1.6-.7-2.4 1.4-2.8-2.8 1.5-2.4-.7-1.6-2.4-.5v-3.8l2.6-.6.7-1.6-1.4-2.4 2.8-2.8 2.3 1.5 1.6-.7Z" transform="translate(1.2 .4) scale(.9)"></path>
+                                                        <circle cx="12" cy="12" r="3.6"></circle>
+                                                    </svg>
+                                                </button>
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="summary-rows"></tbody>
+                                    <tfoot id="summary-totals"></tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="ui-popover column-settings" id="column-settings" popover="manual" role="dialog" aria-label="列设置">
+        <div class="ui-tabs ui-tabs--border-card" data-tabs>
+            <div class="ui-tabs__nav" role="tablist" aria-label="列设置">
+                <button type="button" class="ui-tabs__tab is-active" id="column-fields-tab" role="tab"
+                        aria-controls="column-fields" aria-selected="true">字段设置</button>
+                <button type="button" class="ui-tabs__tab" id="column-appearance-tab" role="tab"
+                        aria-controls="column-appearance" aria-selected="false">外观设置</button>
+            </div>
+            <div class="ui-tabs__panel column-settings__fields" role="tabpanel" id="column-fields" aria-labelledby="column-fields-tab">
+                <label class="ui-input column-settings__search">
+                    <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                        <circle cx="6.8" cy="6.8" r="5.2"></circle><path d="m10.5 10.5 4 4"></path>
+                    </svg>
+                    <input class="ui-input__inner" id="column-search" type="search" placeholder="输入关键词" aria-label="搜索字段" autocomplete="off">
+                </label>
+                <div class="column-settings__list">
+                    <div class="column-settings__heading" id="column-all"></div>
+                    <div class="column-settings__item" id="column-fixed"></div>
+                    <div id="column-groups"></div>
+                    <p class="column-settings__empty" id="column-empty" hidden>无匹配字段</p>
+                </div>
+            </div>
+            <div class="ui-tabs__panel column-settings__appearance" role="tabpanel" id="column-appearance" aria-labelledby="column-appearance-tab" hidden>
+                <fieldset>
+                    <legend>字体大小</legend>
+                    <div class="ui-radio-group">
+                        <label class="ui-radio-btn"><input class="ui-radio__native" type="radio" name="fontSize" value="medium">标准</label>
+                        <label class="ui-radio-btn"><input class="ui-radio__native" type="radio" name="fontSize" value="large">偏大</label>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>表格行高</legend>
+                    <div class="ui-radio-group">
+                        <label class="ui-radio-btn"><input class="ui-radio__native" type="radio" name="rowSize" value="mini">迷你</label>
+                        <label class="ui-radio-btn"><input class="ui-radio__native" type="radio" name="rowSize" value="small">小</label>
+                        <label class="ui-radio-btn"><input class="ui-radio__native" type="radio" name="rowSize" value="medium">标准</label>
+                        <label class="ui-radio-btn"><input class="ui-radio__native" type="radio" name="rowSize" value="large">大</label>
+                    </div>
+                </fieldset>
+            </div>
+        </div>
+        <footer class="column-settings__footer" id="column-actions">
+            <span role="status" class="column-settings__notice" id="column-status"></span>
+            <button class="ui-button" type="button" id="column-save" disabled>确定</button>
+            <button class="ui-button ui-button--default" type="button" id="column-cancel">取消</button>
+        </footer>
+        <footer class="column-settings__footer" id="column-discard" hidden>
+            <span class="column-settings__notice">列设置尚未保存，是否放弃修改？</span>
+            <button class="ui-button" type="button" id="column-continue">继续编辑</button>
+            <button class="ui-button ui-button--default" type="button" id="column-leave">放弃修改</button>
+        </footer>
+    </div>
+
+    <div class="ui-sideslider" id="host-drawer" inert>
+        <div class="ui-sideslider__overlay" data-action="host-close"></div>
+        <aside class="ui-sideslider__panel" role="dialog" aria-modal="true" aria-labelledby="host-drawer-title">
+            <header class="ui-sideslider__header">
+                <h2 class="ui-sideslider__title" id="host-drawer-title">高级搜索</h2>
+                <button class="ui-sideslider__handle" type="button" aria-label="关闭高级搜索" data-action="host-close">×</button>
+            </header>
+            <div class="ui-sideslider__body">
+                <div class="filter-drawer__row host-drawer__ip">
+                    <label for="host-draft-ip">IP</label>
+                    <div class="ui-input">
+                        <textarea class="ui-input__inner ui-input__textarea" id="host-draft-ip" rows="3" spellcheck="false"
+                                  placeholder="请输入 IP，支持逗号、空格或换行分隔"></textarea>
+                    </div>
+                </div>
+                <div class="host-drawer__favorites filter-drawer__row" id="host-favorite-controls">
+                    <select class="ui-select__control" id="host-favorites" aria-label="已收藏条件"></select>
+                    <button class="ui-button ui-button--default" type="button" data-action="host-favorite"
+                            aria-haspopup="dialog" aria-controls="host-favorite-editor" aria-expanded="false">收藏条件</button>
+                    <form class="ui-popover host-drawer__favorite-popover" id="host-favorite-editor" role="dialog"
+                          aria-labelledby="host-favorite-title" hidden>
+                        <h3 class="host-drawer__favorite-title" id="host-favorite-title">设置为收藏条件</h3>
+                        <div class="filter-drawer__row">
+                            <label for="host-favorite-name">条件名称 <span class="host-drawer__favorite-required" aria-hidden="true">*</span></label>
+                            <div class="ui-input">
+                                <input class="ui-input__inner" id="host-favorite-name" placeholder="请输入条件名称" required autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="host-drawer__favorite-actions">
+                            <button class="ui-button" type="submit">收藏</button>
+                            <button class="ui-button ui-button--default" type="button" data-action="host-favorite-cancel">取消</button>
+                        </div>
+                    </form>
+                </div>
+                <div class="host-drawer__fields" id="host-fields">
+                    <div class="host-drawer__rows" id="host-basic-fields"></div>
+                    <button type="button" class="ui-button is-text host-drawer__more-toggle" data-action="host-toggle-more"
+                            aria-controls="host-more-fields" aria-expanded="false">更多条件</button>
+                    <div class="host-drawer__rows" id="host-more-fields" hidden></div>
+                </div>
+            </div>
+            <footer class="ui-sideslider__footer">
+                <button class="ui-button" type="button" data-action="host-apply">查询</button>
+                <button class="ui-button ui-button--default" type="button" data-action="host-clear">清空</button>
+                <span id="search-drawer-status" role="status"></span>
+            </footer>
+        </aside>
+    </div>
+
+
+    <script>
+        (() => {
+            const fields = {
+                ip: 'IP', biz: '所属业务', db: '所属 DB 类型', region: '地域', zone: '可用区',
+                specType: '规格类型', spec: '规格', model: '机型',
+                osType: '操作系统类型', osName: '操作系统名称', cloud: '管控区域',
+                city: '城市', park: '园区', tag: '标签', cpu: 'CPU（核）', memory: '内存（G）', disk: '数据盘（G）',
+                agent: 'Agent 状态', diskType: '数据盘类型', mount: '数据盘挂载点',
+            };
+            const dimensions = ['db', 'region', 'zone', 'model'];
+            const durations = [30, 60, 90, 180];
+            const summaryMetrics = ['total', 'available', ...durations.map(String)];
+            const longIdle = 90;
+            const dayMs = 24 * 60 * 60 * 1000;
+            const asOf = Date.now();
+            function localDay(offset = 0) {
+                const date = new Date(asOf);
+                date.setHours(0, 0, 0, 0);
+                date.setDate(date.getDate() + offset);
+                return date;
+            }
+            const availableStatus = '可申领';
+            const unknownValue = '__unknown__';
+            const cloudOptions = ['直连区域', '腾讯云', '自建机房'];
+            const agentStatuses = ['正常', '异常'];
+            const fieldsWithUnknown = new Set(['region', 'zone', 'model']);
+            const fieldValue = (host, field) => fieldsWithUnknown.has(field) && !host[field] ? unknownValue : host[field];
+            const optionLabel = value => value === unknownValue ? '未知' : value;
+            const parseIPs = value => [...new Set(value.split(/[\s,，]+/).filter(Boolean))].sort();
+            const ranges = ['cpu', 'memory', 'disk'];
+            const rangeKeys = field => [`${field}Min`, `${field}Max`];
+            const valueKeys = fields => fields.flatMap(field => ranges.includes(field) ? rangeKeys(field) : [field]);
+            const rangeLabel = (low, high) =>
+                low == null ? `≤ ${high}` : high == null ? `≥ ${low}` : `${low} 至 ${high}`;
+            const unsettable = ['tag', 'cloud', 'diskType', 'mount'];
+            const keyGroup = field => field === 'spec' ? ['specType', 'spec'] : valueKeys([field]);
+            const places = {
+                深圳: ['深圳一区', '深圳二区', '深圳三区'],
+                上海: ['上海一区', '上海二区'],
+                北京: ['北京一区', '北京二区'],
+                广州: ['广州一区', '广州二区'],
+            };
+            const zoneRegion = new Map(Object.entries(places)
+                .flatMap(([region, zones]) => zones.map(zone => [zone, region])));
+            const specs = {
+                MySQL: { 后端存储: ['高可用 2C4G', '高可用 4C8G'], Proxy: ['Proxy 2C4G'] },
+                Redis: { 缓存: ['缓存 4C8G'], TendisPlus: ['TendisPlus 8C16G'] },
+                ElasticSearch: { Data: ['Data 8C32G'], Hot: ['Hot 16C64G'] },
+            };
+            const models = ['机型 A', '机型 B', '机型 C'];
+            const systems = [
+                ['Linux', 'Ubuntu 22.04'],
+                ['Linux', 'Rocky Linux 9'],
+                ['Linux', 'TencentOS Server 3'],
+                ['Windows', 'Windows Server 2022'],
+            ];
+            let seed = 327;
+            function sample(size) {
+                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                return Math.floor(seed / 2 ** 32 * size);
+            }
+            const pick = items => items[sample(items.length)];
+            const dbTypes = [...Object.keys(specs), 'TenDBCluster', 'MongoDB', 'Kafka', '通用'];
+            const zones = [...zoneRegion.keys()];
+            // 概览、维度汇总与下钻使用同一份演示主机数据。
+            const hosts = Array.from({ length: 480 }, (_, index) => {
+                const zone = pick(zones);
+                const db = pick(dbTypes);
+                const capacity = sample(models.length);
+                const [osType, osName] = capacity === 0 ? pick(systems.slice(0, 3)) : pick(systems);
+                const matches = Object.entries(specs[db] || {}).flatMap(([type, names], offset) =>
+                    names.slice(0, Math.max(0, capacity + 1 - offset)).map(name => ({ type, name })));
+                return {
+                    ip: `10.0.${Math.floor(index / 240)}.${index % 240 + 1}`,
+                    biz: pick(['公共资源池', '业务 A', '业务 B', '业务 C', '业务 D']),
+                    db,
+                    zone: index % 17 === 0 ? null : zone,
+                    region: index % 23 === 0 ? null : zoneRegion.get(zone),
+                    model: index % 29 === 0 ? null : models[capacity], osType, osName,
+                    status: [availableStatus, '已被他用', availableStatus, '故障机', availableStatus, '待裁撤'][index % 6],
+                    days: index % 39 === 0 ? null : sample(125),
+                    matches,
+                };
+            }).map((host, index) => {
+                if (host.days > longIdle && index % 8 === 0) return { ...host, days: host.days + 100 };
+                return host;
+            });
+
+            function sampleAttributes(zone, biz, index) {
+                return {
+                    city: zone ? zoneRegion.get(zone) : null,
+                    park: zone ? `${zoneRegion.get(zone)}·${zone.slice(2)}园区 ${index % 3 + 1}` : null,
+                    tag: biz === '公共资源池' || index % 4 === 0 ? null : ['生产', '测试', '专用'][index % 3],
+                    cpu: [8, 16, 32, 64][index % 4],
+                    memory: [32, 64, 128, 256][index % 4],
+                    cloud: cloudOptions[index % cloudOptions.length],
+                    agent: index % 9 === 0 ? '异常' : '正常',
+                    disk: index % 19 === 0 ? null : [200, 500, 1000][index % 3],
+                    diskType: index % 19 === 0 ? null : ['SSD', 'HDD', 'SSD'][index % 3],
+                    mount: index % 19 === 0 ? null : ['/data', '/data1', '/data2'][index % 3],
+                };
+            }
+            const inventory = hosts.map((host, index) => ({
+                ...host,
+                ...sampleAttributes(host.zone, host.biz, index),
+                enteredAt: host.days == null ? null : asOf - host.days * dayMs,
+            }));
+
+            // 每条记录保留实际来源或去向，汇总时才映射到看板列。
+            const inboundCategory = new Map([
+                ['补货', '补货'],
+                ['下架归还', '归还'],
+                ['上架终止归还', '归还'],
+                ['故障池转入', '其他池转入'],
+                ['待回收池转入', '其他池转入'],
+                ['外部导入', '外部导入'],
+            ]);
+            const outboundCategory = new Map([
+                ['业务申领', '业务申领'],
+                ['转入故障池', '转至其他池'],
+                ['转入待回收池', '转至其他池'],
+                ['其他', '其他'],
+            ]);
+            const flowCategory = new Map([...inboundCategory, ...outboundCategory]);
+            const flowTypes = {
+                inbound: [...new Set(inboundCategory.values())],
+                outbound: [...new Set(outboundCategory.values())],
+            };
+            // 独立演示历史快照；null 表示已知为空，undefined 表示字段未记录（IP 为空则无法匹配）。
+            let historyIP = 0;
+            function stockEvent({ db, zone, model, type, spec }, reason, count, daysAgo, firstIP) {
+                const biz = inboundCategory.has(reason) ? '公共资源池' : '业务 A';
+                return Array.from({ length: count }, (_, index) => ({
+                    ...sampleAttributes(zone, biz, index),
+                    ip: index === 0 && firstIP !== undefined ? firstIP : `10.0.3.${++historyIP}`,
+                    db, region: zoneRegion.get(zone), zone, model,
+                    biz,
+                    osType: 'Linux', osName: 'Rocky Linux 9',
+                    ...(!index && firstIP === null ? { agent: undefined, cpu: undefined } : {}),
+                    matches: type ? [{ type, name: spec }] : [],
+                    reason, at: localDay(-daysAgo).getTime(),
+                }));
+            }
+            const shanghaiMysql = { db: 'MySQL', zone: '上海一区', model: '机型 A', type: '后端存储', spec: '高可用 4C8G' };
+            const shenzhenMysql = { db: 'MySQL', zone: '深圳二区', model: '机型 B', type: '后端存储', spec: '高可用 2C4G' };
+            const beijingRedis = { db: 'Redis', zone: '北京一区', model: '机型 C', type: '缓存', spec: '缓存 4C8G' };
+            // 5 台已申领出池，其中 4 台次日因上架终止归还。
+            const claimed = stockEvent(shanghaiMysql, '业务申领', 5, 6, '10.0.2.1');
+            const stockEvents = [
+                stockEvent(shanghaiMysql, '补货', 36, 16, '10.0.0.1'),
+                stockEvent(shanghaiMysql, '下架归还', 14, 5),
+                claimed,
+                claimed.slice(1).map(host => ({ ...host, reason: '上架终止归还', at: localDay(-5).getTime() })),
+                stockEvent(shanghaiMysql, '转入故障池', 2, 29),
+                stockEvent(shanghaiMysql, '补货', 20, 30),
+                stockEvent(shenzhenMysql, '外部导入', 12, 21),
+                stockEvent({ ...shenzhenMysql, model: '历史机型 E' }, '业务申领', 14, 8),
+                stockEvent(beijingRedis, '故障池转入', 5, 12),
+                stockEvent(beijingRedis, '待回收池转入', 3, 12),
+                stockEvent(beijingRedis, '业务申领', 17, 3, null),
+                stockEvent(beijingRedis, '其他', 1, 0),
+                stockEvent({ ...shenzhenMysql, model: '历史机型 D' }, '转入待回收池', 4, 2),
+            ].flat();
+
+            // 演示参数 ?history=none / partial / gap，默认完整采集。覆盖情况独立于是否发生进出。
+            const historyDemo = new URLSearchParams(location.search).get('history');
+            const historyFrom = historyDemo === 'none' ? Infinity : localDay(historyDemo === 'partial' ? -13 : -89).getTime();
+            const gapStart = localDay(-16).getTime();
+            const gapEnd = localDay(-15).getTime();
+            const recordedEvents = stockEvents.filter(({ at }) => at >= historyFrom && at <= asOf
+                && (historyDemo !== 'gap' || at < gapStart || at >= gapEnd));
+
+            function flowHistory(days) {
+                const start = localDay(1 - days).getTime();
+                return {
+                    complete: start >= historyFrom && (historyDemo !== 'gap' || start >= gapEnd),
+                    events: recordedEvents.filter(event => event.at >= start),
+                };
+            }
+
+            function distinctValues(rows, field) {
+                const values = new Set(rows.map(host => fieldValue(host, field)).filter(Boolean));
+                const includesUnknown = values.delete(unknownValue);
+                const ordered = [...values].sort();
+                if (includesUnknown) ordered.push(unknownValue);
+                return ordered;
+            }
+
+            const bizIDs = { '业务 A': '101', '业务 B': '102', '业务 C': '103', '业务 D': '104', '业务 E': '105' };
+            const listDBTypes = [...dbTypes, 'Pulsar'];
+            function filterOptions(events = []) {
+                const records = [...inventory, ...events];
+                const options = Object.fromEntries(Object.keys(fields).filter(field => field !== 'ip' && !ranges.includes(field))
+                    .map(field => [field, distinctValues(records, field)]));
+                options.biz = [...new Set([...options.biz, ...Object.keys(bizIDs)])];
+                options.db = listDBTypes;
+                options.cloud = [...new Set([...cloudOptions, ...options.cloud])];
+                options.agent = agentStatuses;
+                for (const field of unsettable) {
+                    if (field === 'tag' || records.some(host => host[field] === null)) options[field].push(unknownValue);
+                }
+                return { records, options, events };
+            }
+
+            const specGroups = conditions => conditions.has('db') ? [specs[conditions.get('db')] || {}] : Object.values(specs);
+            function getOptions(field, conditions, { records, options, events }) {
+                if (field === 'specType' || field === 'spec') {
+                    const type = conditions.get('specType');
+                    const current = specGroups(conditions).flatMap(group => field === 'specType' ? Object.keys(group) : group[type] || []);
+                    const historical = events.filter(event => !conditions.has('db') || event.db === conditions.get('db'))
+                        .flatMap(event => event.matches || [])
+                        .filter(spec => field === 'specType' || spec.type === type)
+                        .map(spec => field === 'specType' ? spec.type : spec.name);
+                    return [...new Set([...current, ...historical])];
+                }
+                const region = conditions.get('region');
+                if (field === 'zone' && region) return distinctValues(records.filter(host => fieldValue(host, 'region') === region), 'zone');
+                const zone = conditions.get('zone');
+                const city = conditions.get('city');
+                if (field === 'city' || field === 'park') return distinctValues(records.filter(host =>
+                    (!region || fieldValue(host, 'region') === region) &&
+                    (field === 'city' || ((!zone || fieldValue(host, 'zone') === zone) && (!city || host.city === city)))), field);
+                return options[field];
+            }
+
+            function readConditions(params, candidates) {
+                const conditions = new Map();
+                for (const field of Object.keys(candidates.options)) {
+                    const value = params.get(field);
+                    if (value && getOptions(field, conditions, candidates).includes(value)) conditions.set(field, value);
+                }
+                for (const field of ranges) {
+                    const [minKey, maxKey] = rangeKeys(field);
+                    const min = params.get(minKey);
+                    const max = params.get(maxKey);
+                    const valid = value => value?.trim() && Number.isFinite(Number(value)) && Number(value) >= 0;
+                    if (valid(min) && valid(max) && Number(min) > Number(max)) continue;
+                    if (valid(min)) conditions.set(minKey, min);
+                    if (valid(max)) conditions.set(maxKey, max);
+                }
+                return conditions;
+            }
+
+            function matchSearch({ ips, values }, historical = false) {
+                const addresses = new Set(ips);
+                const keys = new Set(valueKeys(ranges));
+                const terms = [...values].filter(([field]) => !keys.has(field));
+                const bounds = ranges.map(field => [field, ...rangeKeys(field).map(key => values.get(key))])
+                    .filter(([, min, max]) => min != null || max != null);
+                return host => {
+                    let incomplete = false;
+                    if (addresses.size && !addresses.has(host.ip)) {
+                        if (!historical || host.ip) return false;
+                        incomplete = true;
+                    }
+                    for (const [field, expected] of terms) {
+                        const actual = field === 'specType' || field === 'spec' ? host.matches : host[field];
+                        if (historical && actual === undefined) {
+                            incomplete = true;
+                            continue;
+                        }
+                        if (field === 'specType') {
+                            if (!actual.some(spec => spec.type === expected)) return false;
+                        } else if (field === 'spec') {
+                            if (!actual.some(spec => spec.type === values.get('specType') && spec.name === expected)) return false;
+                        } else if (field === 'idle') {
+                            if (!(host.days > Number(expected))) return false;
+                        } else if (expected === unknownValue && unsettable.includes(field)) {
+                            if (actual != null) return false;
+                        } else if (fieldValue(host, field) !== expected) return false;
+                    }
+                    for (const [field, min, max] of bounds) {
+                        const actual = host[field];
+                        if (historical && actual === undefined) {
+                            incomplete = true;
+                            continue;
+                        }
+                        if (actual == null || (min != null && actual < Number(min)) || (max != null && actual > Number(max))) return false;
+                    }
+                    return incomplete ? null : true;
+                };
+            }
+
+            function element(tag, className = '', text = '') {
+                const node = document.createElement(tag);
+                node.className = className;
+                node.textContent = text;
+                return node;
+            }
+
+            function checkbox(label, action, checked = false) {
+                const control = element('label', 'ui-checkbox');
+                control.innerHTML = '<input class="ui-checkbox__native" type="checkbox"><span class="ui-checkbox__inner"><svg class="ui-checkbox__tick" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.2 5 8.6 9.6 3.6"></path></svg></span>';
+                const input = control.firstElementChild;
+                input.checked = checked;
+                input.dataset.action = action;
+                input.setAttribute('aria-label', label);
+                return { control, input };
+            }
+
+            function conditionTag(field, value) {
+                const ips = field === 'ip' ? value : [];
+                const tag = element('span', 'ui-condition-filter__tag');
+                if (ips.length > 1) {
+                    tag.classList.add('ui-condition-filter__ip');
+                    const details = element('details', 'host-list__action host-list__ip-batch');
+                    const list = element('ul', 'host-list__menu host-list__ip-values');
+                    list.setAttribute('aria-label', '完整 IP 列表');
+                    list.append(...ips.map(ip => element('li', '', ip)));
+                    details.append(element('summary', '', `IP：${ips.join(' | ')}`), list);
+                    tag.append(details);
+                } else tag.textContent = `${fields[field]}：${ips.length ? ips[0] : optionLabel(value)}`;
+                const button = element('button', 'ui-condition-filter__remove', '×');
+                button.type = 'button';
+                button.dataset.remove = field;
+                button.setAttribute('aria-label', `移除${fields[field]}条件`);
+                tag.append(button);
+                return tag;
+            }
+
+            function conditionTags({ ips, values }) {
+                const bounds = new Set(valueKeys(ranges));
+                const tags = [...values].filter(([field]) => field !== 'spec' && !bounds.has(field)).map(([field, value]) => {
+                    if (field === 'specType') return conditionTag('spec', [value, values.get('spec')].filter(Boolean).join(' / '));
+                    return conditionTag(field, field === 'tag' && value === unknownValue ? '未设置' : value);
+                });
+                for (const field of ranges) {
+                    const [min, max] = rangeKeys(field).map(key => values.get(key));
+                    if (min != null || max != null) tags.push(conditionTag(field, rangeLabel(min, max)));
+                }
+                if (ips.length) tags.unshift(conditionTag('ip', ips));
+                return tags;
+            }
+
+            function initSearchView(params, { boardMode = false, onBoardQuery } = {}) {
+                const view = document.getElementById('drilldown');
+                const byId = id => document.getElementById(id);
+                const drawer = byId('host-drawer');
+                const trigger = boardMode ? byId('filter-trigger') : view.querySelector('[data-action="host-open"]');
+                const background = [...document.body.children].filter(node => node !== drawer && node.tagName !== 'SCRIPT');
+                const ipInput = byId('host-ip');
+                const clearIpButton = view.querySelector('[data-action="host-clear-ip"]');
+                const appliedFilters = byId('host-applied');
+                const ipTag = byId('host-ip-tag');
+                const singleIPTag = byId('host-ip-single');
+                const batchIPTag = byId('host-ip-batch');
+                const tags = byId('host-tags');
+                const overflow = byId('host-overflow');
+                const batch = byId('host-batch');
+                const rowsBody = byId('host-rows');
+                const pages = byId('host-pages');
+                const fieldsBody = byId('host-fields');
+                const basicFieldsBody = byId('host-basic-fields');
+                const moreFieldsBody = byId('host-more-fields');
+                const moreToggle = fieldsBody.querySelector('[data-action="host-toggle-more"]');
+                const favoriteSelect = byId('host-favorites');
+                const favoriteButton = drawer.querySelector('[data-action="host-favorite"]');
+                const favoriteEditor = byId('host-favorite-editor');
+                const favoriteName = byId('host-favorite-name');
+                const draftIp = byId('host-draft-ip');
+                const searchStatus = byId(boardMode ? 'board-search-status' : 'host-count');
+                const drawerStatus = byId('search-drawer-status');
+                byId('host-favorite-controls').hidden = boardMode;
+                if (boardMode) {
+                    byId('host-drawer-title').textContent = '调整统计范围';
+                    drawer.querySelector('[data-action="host-apply"]').textContent = '确定';
+                    drawer.querySelector('.ui-sideslider__handle').setAttribute('aria-label', '关闭统计范围侧滑');
+                }
+                const statuses = [availableStatus, '已被他用', '故障机', '待裁撤'];
+                const hostFields = {
+                    ...fields, idle: '闲置时长', status: '资源状态',
+                };
+                const basicRows = [
+                    ['biz', 'db'], ...(boardMode ? [] : [['status', 'idle']]), ['region', 'zone'], ['spec'], ['model'],
+                ];
+                const moreRows = [
+                    ['city', 'park'], ['tag'], ['cpu', 'memory'], ['disk'], ['diskType', 'mount'],
+                    ['osType', 'osName'], ['cloud', 'agent'],
+                ];
+                const tagOrder = [...basicRows, ...moreRows].flat().flatMap(field => field === 'spec' ? ['specType', 'spec'] : [field]);
+                const valueFields = valueKeys(tagOrder);
+                const moreKeys = valueKeys(moreRows.flat());
+                const dbCounts = new Map(listDBTypes.map(db => [db, inventory.filter(host => host.db === db).length]));
+                const inactiveSpecs = new Set(['高可用 4C8G']);
+                // 返回看板时保留原先选中的历史值，即使当前时段已不包含该值。
+                let candidates = filterOptions(boardMode ? recordedEvents : []);
+                const current = readConditions(params, candidates);
+                const duration = Number(params.get('idle'));
+                if (!boardMode && durations.includes(duration)) current.set('idle', String(duration));
+                const requestedStatus = params.get('status') === 'available' ? availableStatus : params.get('status');
+                if (!boardMode && statuses.includes(requestedStatus)) current.set('status', requestedStatus);
+                let active = { values: current, ips: parseIPs(params.get('ip') || ''), enabledOnly: true };
+                let draft = null;
+                let page = 1;
+                let result = [];
+                let rowSelection = new Set();
+                let notice = '';
+                const pageSize = 20;
+                const favoriteKey = 'dbm-idle-board-host-favorites';
+                let favorites = [
+                    { name: 'MySQL 可申领闲置主机', values: [['db', 'MySQL'], ['status', availableStatus], ['idle', '30']], ips: [], enabledOnly: true },
+                    { name: '巡检主机 IP', values: [], ips: ['10.0.0.1', '10.0.0.2'], enabledOnly: true },
+                ];
+                try {
+                    const stored = boardMode ? null : JSON.parse(localStorage.getItem(favoriteKey));
+                    if (Array.isArray(stored)) favorites.push(...stored.filter(item =>
+                        Array.isArray(item?.values) && Array.isArray(item.ips) && typeof item.name === 'string'));
+                } catch { /* 本地文件或隐私模式可继续演示。 */ }
+
+                const columns = ['ip', 'ownership', 'region', 'zone', 'model', 'osType', 'osName', 'enteredAt', 'status'];
+                const columnLabel = field => hostFields[field] || { ip: 'IP', ownership: '资源归属', enteredAt: '转入时间' }[field];
+                const ownershipTags = host => [
+                    host.biz && `所属业务：${host.biz}`,
+                    host.db && `所属 DB：${host.db}`,
+                    host.tag,
+                ].filter(Boolean);
+                const enteredAtFormat = new Intl.DateTimeFormat('sv-SE', {
+                    timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
+                });
+                const cellValue = (host, field) => {
+                    if (field === 'ownership') return ownershipTags(host).join(' / ') || '--';
+                    if (field === 'enteredAt') return host.enteredAt == null ? '--' : `${enteredAtFormat.format(host.enteredAt)} +0800`;
+                    return host[field] ?? '--';
+                };
+                const hostCell = (host, field) => {
+                    if (field !== 'ownership') return element('td', 'ui-table__cell', cellValue(host, field));
+                    const labels = ownershipTags(host);
+                    const cell = element('td', 'ui-table__cell', labels.length ? '' : '--');
+                    if (labels.length) {
+                        const group = element('span', 'host-list__ownership');
+                        group.append(...labels.map(label => element('span', 'host-list__ownership-tag', label)));
+                        cell.append(group);
+                    }
+                    return cell;
+                };
+                const all = checkbox('全选筛选结果', 'host-select-all');
+                const batchActions = ['重新设置资源归属', '添加资源标签', '返回公共资源池', '设置主机属性', '转入故障池', '撤销导入'];
+                if (!boardMode) {
+                    batch.lastElementChild.replaceChildren(...batchActions.map(label => {
+                        const button = element('button', 'ui-button is-text', label);
+                        button.type = 'button';
+                        button.dataset.action = 'host-batch-preview';
+                        return button;
+                    }));
+                    const checkHeader = element('th', 'ui-table__cell ui-table__cell--check');
+                    checkHeader.scope = 'col';
+                    checkHeader.append(all.control);
+                    byId('host-head').append(checkHeader, ...columns.map(field => {
+                        const th = element('th', 'ui-table__cell', columnLabel(field));
+                        th.scope = 'col';
+                        return th;
+                    }));
+                }
+
+                function matches(state) {
+                    return inventory.filter(matchSearch(state));
+                }
+
+                function labelFor(field, value) {
+                    if (field === 'idle') return `> ${value} 天`;
+                    if (field === 'tag' && value === unknownValue) return '未设置';
+                    return optionLabel(value);
+                }
+
+                function appliedTag(field, value) {
+                    const name = hostFields[field];
+                    const pill = element('span', 'ui-condition-filter__tag', `${name}：${value}`);
+                    const remove = element('button', 'ui-condition-filter__remove', '×');
+                    remove.type = 'button';
+                    remove.dataset.action = 'host-remove-filter';
+                    remove.dataset.field = field;
+                    remove.setAttribute('aria-label', `移除${name}条件`);
+                    pill.append(remove);
+                    return pill;
+                }
+
+                function drawTags() {
+                    overflow.open = false;
+                    overflow.hidden = true;
+                    const ips = active.ips;
+                    ipTag.hidden = !ips.length;
+                    singleIPTag.hidden = ips.length !== 1;
+                    singleIPTag.textContent = ips.length === 1 ? `IP：${ips[0]}` : '';
+                    batchIPTag.open = false;
+                    batchIPTag.hidden = ips.length < 2;
+                    if (ips.length > 1) {
+                        batchIPTag.firstElementChild.textContent = `IP：${ips.join(' | ')}`;
+                        batchIPTag.lastElementChild.replaceChildren(...ips.map(ip => element('li', '', ip)));
+                    } else {
+                        batchIPTag.firstElementChild.textContent = '';
+                        batchIPTag.lastElementChild.replaceChildren();
+                    }
+                    const pills = tagOrder.flatMap(field => {
+                        if (field === 'spec') return [];
+                        if (field === 'specType') {
+                            const specs = [active.values.get('specType'), active.values.get('spec')].filter(Boolean);
+                            return specs.length ? [appliedTag('spec', specs.join(' / '))] : [];
+                        }
+                        let label;
+                        if (ranges.includes(field)) {
+                            const [low, high] = rangeKeys(field).map(key => active.values.get(key));
+                            if (low == null && high == null) return [];
+                            label = rangeLabel(low, high);
+                        } else {
+                            if (!active.values.has(field)) return [];
+                            label = labelFor(field, active.values.get(field));
+                        }
+                        return [appliedTag(field, label)];
+                    });
+                    tags.replaceChildren(...pills);
+                    tags.hidden = !pills.length;
+                    appliedFilters.hidden = !pills.length && !ips.length;
+                    overflow.lastElementChild.replaceChildren(...pills.map(pill => pill.cloneNode(true)));
+                    fitTags();
+                }
+
+                function fitTags() {
+                    if (appliedFilters.hidden) return;
+                    const pills = [...tags.children];
+                    pills.forEach(pill => { pill.hidden = false; });
+                    overflow.hidden = true;
+                    if (tags.scrollWidth <= tags.clientWidth) return;
+                    overflow.hidden = false;
+                    let visible = pills.length;
+                    do {
+                        pills[--visible].hidden = true;
+                        overflow.firstElementChild.textContent = `+${pills.length - visible}`;
+                    } while (visible && tags.scrollWidth > tags.clientWidth);
+                }
+
+                function removeAppliedFilter(button) {
+                    const field = button.dataset.field;
+                    const wasInOverflow = overflow.contains(button);
+                    const next = { ...active };
+                    if (field === 'ip') next.ips = [];
+                    else {
+                        next.values = new Map(active.values);
+                        keyGroup(field).forEach(key => next.values.delete(key));
+                    }
+                    if (!apply(next)) return;
+                    if (wasInOverflow && !overflow.hidden) {
+                        overflow.open = true;
+                        (overflow.querySelector('[data-action="host-remove-filter"]') || overflow.firstElementChild).focus();
+                    } else {
+                        const remaining = [...appliedFilters.querySelectorAll('[data-action="host-remove-filter"]')]
+                            .find(control => !control.closest('[hidden]') && !overflow.contains(control));
+                        (remaining || (!overflow.hidden ? overflow.firstElementChild : trigger)).focus();
+                    }
+                }
+
+                function drawSelection() {
+                    all.input.disabled = !result.length;
+                    all.input.checked = !!result.length && rowSelection.size === result.length;
+                    all.input.indeterminate = rowSelection.size > 0 && !all.input.checked;
+                    batch.firstElementChild.setAttribute('aria-disabled', String(!rowSelection.size));
+                    batch.firstElementChild.tabIndex = rowSelection.size ? 0 : -1;
+                    if (!rowSelection.size) batch.open = false;
+                    byId('host-count').textContent =
+                        `共 ${result.length} 台${rowSelection.size ? `，已选 ${rowSelection.size} 台` : ''}${notice ? ` · ${notice}` : ''}`;
+                    view.querySelectorAll('[data-output]').forEach(menu => {
+                        const action = menu.dataset.output;
+                        const verb = action === 'copy' ? '复制' : '导出';
+                        menu.lastElementChild.replaceChildren(...['all', 'selected'].map(scope => {
+                            const range = active.values.size || active.ips.length ? '筛选后' : '全量';
+                            const button = element('button', 'ui-button is-text',
+                                scope === 'all' ? `${verb}所有（${range}）` : `${verb}已选`);
+                            button.type = 'button';
+                            button.dataset.action = `host-${action}`;
+                            button.dataset.scope = scope;
+                            button.disabled = scope === 'all' ? !result.length : !rowSelection.size;
+                            return button;
+                        }));
+                    });
+                }
+
+                function drawRows() {
+                    const last = Math.max(1, Math.ceil(result.length / pageSize));
+                    page = Math.min(page, last);
+                    const visible = result.slice((page - 1) * pageSize, page * pageSize);
+                    rowsBody.replaceChildren(...visible.map(host => {
+                        const row = element('tr', 'ui-table__row');
+                        const cell = element('td', 'ui-table__cell ui-table__cell--check');
+                        const check = checkbox(`选择 ${host.ip}`, 'host-select-row', rowSelection.has(host.ip));
+                        check.input.value = host.ip;
+                        cell.append(check.control);
+                        row.append(cell, ...columns.map(field => hostCell(host, field)));
+                        return row;
+                    }));
+                    if (!visible.length) rowsBody.append(emptyRow(columns.length + 1, '当前条件下无符合条件的主机'));
+                    const pageItems = last <= 7
+                        ? Array.from({ length: last }, (_, i) => i + 1)
+                        : [...new Set([1, 2, page - 1, page, page + 1, last - 1, last])]
+                            .filter(number => number >= 1 && number <= last).sort((a, b) => a - b);
+                    const pager = (text, number, direction = '') => {
+                        const button = element('button', direction ? 'ui-pagination__arrow' : 'ui-pagination__page', text);
+                        button.type = 'button';
+                        button.dataset.action = 'host-page';
+                        button.dataset.page = number;
+                        if (direction) {
+                            button.setAttribute('aria-label', direction);
+                            button.disabled = number < 1 || number > last;
+                        } else if (number === page) {
+                            button.classList.add('is-active');
+                            button.setAttribute('aria-current', 'page');
+                        }
+                        return button;
+                    };
+                    pages.replaceChildren(pager('‹', page - 1, '上一页'), ...pageItems.flatMap((number, i) =>
+                        [...(i && number > pageItems[i - 1] + 1 ? [element('span', 'ui-pagination__more', '···')] : []),
+                            pager(String(number), number)]), pager('›', page + 1, '下一页'));
+                    drawSelection();
+                }
+
+                function apply(next) {
+                    let nextResult;
+                    try {
+                        nextResult = matches(next);
+                    } catch {
+                        notice = '查询失败，请重试';
+                        if (drawer.classList.contains('is-open')) drawerStatus.textContent = notice;
+                        if (boardMode) {
+                            if (!drawer.classList.contains('is-open')) {
+                                searchStatus.textContent = notice;
+                                searchStatus.hidden = false;
+                            }
+                        } else drawSelection();
+                        return false;
+                    }
+                    drawerStatus.textContent = '';
+                    if (boardMode) {
+                        searchStatus.hidden = true;
+                        active = next;
+                        onBoardQuery(next, nextResult);
+                        return true;
+                    }
+                    const filters = state => JSON.stringify([state.ips, valueFields.map(field => state.values.get(field))]);
+                    if (filters(next) !== filters(active)) {
+                        page = 1;
+                        rowSelection.clear();
+                    }
+                    active = next;
+                    ipInput.value = active.ips.join(', ');
+                    clearIpButton.hidden = !active.ips.length;
+                    notice = '';
+                    result = nextResult;
+                    drawTags();
+                    drawRows();
+                    return true;
+                }
+
+                function choices(field) {
+                    const values = draft.values;
+                    if (field === 'status') return statuses;
+                    if (field === 'idle') return durations.map(String);
+                    const list = getOptions(field, values, candidates);
+                    return field === 'spec' && draft.enabledOnly ? list.filter(name => !inactiveSpecs.has(name)) : list;
+                }
+
+                function valueSelect(field) {
+                    const select = element('select', 'ui-select__control');
+                    select.id = `host-value-${field}`;
+                    select.dataset.field = field;
+                    const list = choices(field);
+                    const chosen = draft.values.get(field);
+                    select.add(new Option(field === 'spec' && !draft.values.has('specType') ? '请先选择规格类型' : '请选择', ''));
+                    for (const value of new Set([...list, ...(chosen ? [chosen] : [])])) {
+                        let label = labelFor(field, value);
+                        if (!boardMode && field === 'db') label += `（${dbCounts.get(value) ?? 0}）`;
+                        select.add(new Option(label, value));
+                    }
+                    select.disabled = !list.length && !chosen;
+                    select.value = chosen || '';
+                    return select;
+                }
+
+                function businessSelect() {
+                    const root = element('div', 'ui-select host-business');
+                    const trigger = element('button', 'ui-select__control');
+                    trigger.type = 'button';
+                    trigger.id = 'host-value-biz';
+                    trigger.setAttribute('aria-controls', 'host-business-menu');
+                    const caption = element('span');
+                    trigger.append(caption, element('span', 'ui-select__arrow'));
+                    const menu = element('div', 'ui-select__menu');
+                    menu.id = 'host-business-menu';
+                    const searchBox = element('div', 'ui-input');
+                    const search = element('input', 'ui-input__inner');
+                    search.type = 'search';
+                    search.placeholder = '搜索名称或 ID';
+                    search.setAttribute('aria-label', '搜索业务名称或 ID');
+                    search.setAttribute('role', 'combobox');
+                    search.setAttribute('aria-controls', 'host-business-options');
+                    search.setAttribute('aria-autocomplete', 'list');
+                    const list = element('ul', 'host-business__options');
+                    list.id = 'host-business-options';
+                    list.setAttribute('role', 'listbox');
+                    list.setAttribute('aria-label', '业务选项');
+                    const empty = element('div', 'host-business__empty', '未找到匹配业务');
+                    empty.setAttribute('role', 'status');
+                    let highlighted = -1;
+
+                    function showSelection() {
+                        const selected = draft.values.get('biz');
+                        caption.textContent = selected || '请选择';
+                        caption.classList.toggle('ui-select__placeholder', !selected);
+                    }
+
+                    function renderOptions() {
+                        const keyword = search.value.trim().toLowerCase();
+                        const selected = draft.values.get('biz') || '';
+                        const businesses = [...new Set([...candidates.options.biz, ...(selected ? [selected] : [])])];
+                        const matches = keyword
+                            ? businesses.filter(name => name.toLowerCase().includes(keyword) || bizIDs[name]?.includes(keyword))
+                            : ['', ...businesses];
+                        list.replaceChildren(...matches.map((name, index) => {
+                            const id = bizIDs[name];
+                            const option = element('li', 'ui-select__option', id ? `${name}（${id}）` : name || '不限业务');
+                            option.id = `host-business-option-${index}`;
+                            option.dataset.value = name;
+                            option.setAttribute('role', 'option');
+                            option.setAttribute('aria-selected', String(name === selected));
+                            option.classList.toggle('is-selected', name === selected);
+                            return option;
+                        }));
+                        empty.hidden = !!matches.length;
+                        highlighted = -1;
+                        search.removeAttribute('aria-activedescendant');
+                    }
+
+                    function setOpen(open) {
+                        root.classList.toggle('is-open', open);
+                        menu.hidden = !open;
+                        trigger.setAttribute('aria-expanded', String(open));
+                        search.setAttribute('aria-expanded', String(open));
+                        if (open) {
+                            search.value = '';
+                            renderOptions();
+                            search.focus();
+                        }
+                    }
+
+                    function selectBusiness(option) {
+                        const name = option.dataset.value;
+                        if (name) draft.values.set('biz', name);
+                        else draft.values.delete('biz');
+                        showSelection();
+                        setOpen(false);
+                        trigger.focus();
+                    }
+
+                    trigger.addEventListener('click', () => setOpen(menu.hidden));
+                    trigger.addEventListener('keydown', event => {
+                        if (event.key !== 'ArrowDown') return;
+                        event.preventDefault();
+                        setOpen(true);
+                    });
+                    search.addEventListener('input', renderOptions);
+                    search.addEventListener('keydown', event => {
+                        if (event.isComposing) return;
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setOpen(false);
+                            trigger.focus();
+                        } else if (event.key === 'Enter' && highlighted >= 0) {
+                            event.preventDefault();
+                            selectBusiness(list.children[highlighted]);
+                        } else if (['ArrowDown', 'ArrowUp'].includes(event.key) && list.childElementCount) {
+                            event.preventDefault();
+                            const last = list.childElementCount - 1;
+                            const next = event.key === 'ArrowDown' ? Math.min(last, highlighted + 1)
+                                : (highlighted < 0 ? last : Math.max(0, highlighted - 1));
+                            list.children[highlighted]?.classList.remove('is-highlighted');
+                            highlighted = next;
+                            const option = list.children[highlighted];
+                            option.classList.add('is-highlighted');
+                            search.setAttribute('aria-activedescendant', option.id);
+                            option.scrollIntoView({ block: 'nearest' });
+                        }
+                    });
+                    list.addEventListener('mousedown', event => {
+                        if (event.target.closest('[role="option"]')) event.preventDefault();
+                    });
+                    list.addEventListener('click', event => {
+                        const option = event.target.closest('[role="option"]');
+                        if (option) selectBusiness(option);
+                    });
+                    root.addEventListener('focusout', event => {
+                        if (!root.contains(event.relatedTarget)) setOpen(false);
+                    });
+                    searchBox.append(search);
+                    menu.append(searchBox, list, empty);
+                    root.append(trigger, menu);
+                    showSelection();
+                    setOpen(false);
+                    return root;
+                }
+
+                function draftField(field) {
+                    const row = element('div', 'filter-drawer__row');
+                    const label = element('label', '', hostFields[field]);
+                    label.htmlFor = `host-value-${field}`;
+                    if (ranges.includes(field)) {
+                        const bounds = element('div', 'host-drawer__range');
+                        const [min, max] = rangeKeys(field).map((key, index) => {
+                            const wrapper = element('div', 'ui-input');
+                            const input = element('input', 'ui-input__inner');
+                            input.type = 'number';
+                            input.min = '0';
+                            input.step = 'any';
+                            input.id = `host-value-${key}`;
+                            input.dataset.field = key;
+                            input.dataset.range = field;
+                            input.placeholder = index ? '上限' : '下限';
+                            input.setAttribute('aria-label', `${hostFields[field]}${index ? '上限' : '下限'}`);
+                            input.value = draft.values.get(key) ?? '';
+                            wrapper.append(input);
+                            return wrapper;
+                        });
+                        label.htmlFor = min.firstElementChild.id;
+                        bounds.append(min, element('span', 'host-drawer__range-separator', '至'), max);
+                        row.append(label, bounds);
+                    } else if (field === 'biz') {
+                        row.append(label, businessSelect());
+                    } else if (field === 'spec') {
+                        const heading = element('div', 'host-drawer__field-title');
+                        const enabled = checkbox('仅显示【已启用】', 'host-enabled-only', draft.enabledOnly);
+                        enabled.control.append(element('span', '', '仅显示【已启用】'));
+                        heading.append(label, enabled.control);
+                        const controls = element('div', 'host-drawer__pair');
+                        const type = valueSelect('specType');
+                        type.setAttribute('aria-label', '规格类型');
+                        controls.append(type, valueSelect('spec'));
+                        row.append(heading, controls);
+                    } else row.append(label, valueSelect(field));
+                    return row;
+                }
+
+                function showMoreFields(expanded) {
+                    moreToggle.setAttribute('aria-expanded', String(expanded));
+                    moreToggle.hidden = expanded;
+                    moreFieldsBody.hidden = !expanded;
+                }
+
+                function draftRow(fields) {
+                    if (fields.length === 1) return draftField(fields[0]);
+                    const pair = element('div', 'host-drawer__pair');
+                    pair.append(...fields.map(draftField));
+                    return pair;
+                }
+
+                function drawDraft(favorite = '', keepMoreOpen = false) {
+                    favoriteSelect.replaceChildren(new Option('请选择收藏的条件', ''),
+                        ...favorites.map((item, index) => new Option(item.name, String(index))));
+                    favoriteSelect.value = favorite;
+                    draftIp.value = draft.ips.join('\n');
+                    basicFieldsBody.replaceChildren(...basicRows.map(draftRow));
+                    moreFieldsBody.replaceChildren(...moreRows.map(draftRow));
+                    showMoreFields((keepMoreOpen && !moreFieldsBody.hidden) || moreKeys.some(key => draft.values.has(key)));
+                }
+
+                function setDrawer(open) {
+                    setFavoriteOpen(false);
+                    drawerStatus.textContent = '';
+                    if (open) {
+                        if (boardMode) candidates = filterOptions(flowHistory(Number(flowPeriod.value)).events);
+                        draft = { ...active, values: new Map(active.values) };
+                        drawDraft();
+                    }
+                    background.forEach(node => { node.inert = open; });
+                    drawer.inert = !open;
+                    drawer.classList.toggle('is-open', open);
+                    trigger.setAttribute('aria-expanded', String(open));
+                    if (open) draftIp.focus();
+                    else {
+                        draft = null;
+                        trigger.focus();
+                    }
+                }
+
+                function updateDraft({ target }) {
+                    const { field, action } = target.dataset;
+                    if (target.dataset.range) return;
+                    if (action === 'host-enabled-only') {
+                        draft.enabledOnly = target.checked;
+                    } else if (field) {
+                        const value = target.value.trim();
+                        if (value) draft.values.set(field, value);
+                        else draft.values.delete(field);
+                        const dependent = { db: ['specType', 'spec'], specType: ['spec'], region: ['zone', 'city', 'park'],
+                            zone: ['park'], city: ['park'] };
+                        for (const child of dependent[field] || []) {
+                            if (draft.values.has(child) && !choices(child).includes(draft.values.get(child))) draft.values.delete(child);
+                        }
+                    } else return;
+                    if (field && !['db', 'specType', 'region', 'zone', 'city'].includes(field)) return;
+                    drawDraft(favoriteSelect.value, true);
+                    (field ? byId(`host-value-${field}`) : fieldsBody.querySelector('[data-action="host-enabled-only"]'))?.focus();
+                }
+
+                function syncRanges() {
+                    const changed = [];
+                    for (const field of ranges) {
+                        const keys = rangeKeys(field);
+                        const [low, high] = keys.map(key => byId(`host-value-${key}`));
+                        if (!low.reportValidity() || !high.reportValidity()) return false;
+                        const min = low.valueAsNumber;
+                        const max = high.valueAsNumber;
+                        if (min > max) {
+                            high.setCustomValidity('上限不能小于下限');
+                            high.reportValidity();
+                            return false;
+                        }
+                        changed.push([keys[0], min], [keys[1], max]);
+                    }
+                    for (const [key, value] of changed) {
+                        if (Number.isFinite(value)) draft.values.set(key, String(value));
+                        else draft.values.delete(key);
+                    }
+                    return true;
+                }
+
+                function setFavoriteOpen(open, restoreFocus = false) {
+                    favoriteEditor.hidden = !open;
+                    favoriteButton.setAttribute('aria-expanded', String(open));
+                    if (open) {
+                        favoriteName.value = '';
+                        favoriteName.setCustomValidity('');
+                        favoriteName.focus();
+                    } else if (restoreFocus) favoriteButton.focus();
+                }
+
+                function saveFavorite() {
+                    const name = favoriteName.value.trim();
+                    if (!name) {
+                        favoriteName.setCustomValidity('请输入收藏名称');
+                        favoriteName.reportValidity();
+                        return;
+                    }
+                    favorites.push({ name, values: [...draft.values], ips: draft.ips, enabledOnly: draft.enabledOnly });
+                    try { localStorage.setItem(favoriteKey, JSON.stringify(favorites.slice(2))); }
+                    catch { /* 存储受限时保留本页可用的收藏。 */ }
+                    favoriteSelect.add(new Option(name, String(favorites.length - 1)));
+                    favoriteSelect.selectedIndex = favoriteSelect.options.length - 1;
+                    setFavoriteOpen(false, true);
+                }
+
+                async function output(action, scope) {
+                    const rows = scope === 'selected' ? result.filter(host => rowSelection.has(host.ip)) : result;
+                    if (!rows.length) return;
+                    if (action === 'copy') {
+                        try {
+                            await navigator.clipboard.writeText(rows.map(host => host.ip).join('\n'));
+                            notice = `已复制 ${rows.length} 条`;
+                        } catch { notice = '未能访问剪贴板'; }
+                    } else {
+                        const escape = value => `"${String(value).replaceAll('"', '""')}"`;
+                        const csv = [columns.map(columnLabel), ...rows.map(host => columns.map(field => cellValue(host, field)))]
+                            .map(row => row.map(escape).join(',')).join('\r\n');
+                        const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
+                        const link = element('a');
+                        link.href = url;
+                        link.download = '资源池主机列表.csv';
+                        link.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        notice = `已导出 ${rows.length} 台`;
+                    }
+                    drawSelection();
+                }
+
+                view.addEventListener('click', event => {
+                    if (event.target.closest('summary[aria-disabled="true"]')) {
+                        event.preventDefault();
+                        return;
+                    }
+                    const button = event.target.closest('button[data-action]');
+                    if (!button) return;
+                    const { action, scope } = button.dataset;
+                    if (action === 'host-open') {
+                        searchByIP();
+                        setDrawer(true);
+                    }
+                    if (action === 'host-page') {
+                        page = Number(button.dataset.page);
+                        drawRows();
+                        pages.querySelector('[aria-current="page"]')?.focus();
+                    }
+                    if (action === 'host-clear-ip') {
+                        apply({ ...active, ips: [] });
+                        ipInput.focus();
+                    }
+                    if (action === 'host-remove-filter') removeAppliedFilter(button);
+                    if (action === 'host-clear-filters') {
+                        if (apply({ ...active, ips: [], values: new Map() })) trigger.focus();
+                    }
+                    if (action === 'host-refresh') {
+                        result = matches(active);
+                        rowSelection = new Set(result.filter(host => rowSelection.has(host.ip)).map(host => host.ip));
+                        notice = '数据已刷新';
+                        drawRows();
+                    }
+                    if (action === 'host-batch-preview') {
+                        if (!rowSelection.size) return;
+                        batch.open = false;
+                        batch.firstElementChild.focus();
+                        notice = `「${button.textContent}」沿用现有流程，原型仅展示入口`;
+                        drawSelection();
+                    }
+                    if (action === 'host-import-history') {
+                        notice = '「导入记录」沿用现有流程，原型仅展示入口';
+                        drawSelection();
+                    }
+                    if (action === 'host-copy' || action === 'host-export') {
+                        const menu = button.closest('details');
+                        menu.open = false;
+                        menu.firstElementChild.focus();
+                        void output(action.slice(5), scope);
+                    }
+                });
+                view.addEventListener('change', event => {
+                    const { action } = event.target.dataset;
+                    if (action === 'host-select-all') {
+                        rowSelection = new Set(event.target.checked ? result.map(host => host.ip) : []);
+                        rowsBody.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = event.target.checked; });
+                    } else if (action === 'host-select-row') {
+                        if (event.target.checked) rowSelection.add(event.target.value);
+                        else rowSelection.delete(event.target.value);
+                    } else return;
+                    notice = '';
+                    drawSelection();
+                });
+                function searchByIP() {
+                    const ips = parseIPs(ipInput.value);
+                    if (ips.length === active.ips.length && ips.every((ip, index) => ip === active.ips[index])) {
+                        ipInput.value = active.ips.join(', ');
+                        clearIpButton.hidden = !ips.length;
+                        return;
+                    }
+                    apply({ ...active, ips });
+                }
+
+                ipInput.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+                        event.preventDefault();
+                        searchByIP();
+                    }
+                });
+                ipInput.addEventListener('blur', event => {
+                    if (event.relatedTarget !== clearIpButton) searchByIP();
+                });
+                ipInput.addEventListener('input', () => {
+                    clearIpButton.hidden = !ipInput.value && !active.ips.length;
+                    fitTags();
+                });
+                drawer.addEventListener('click', event => {
+                    const { action } = event.target.closest('[data-action]')?.dataset || {};
+                    if (!favoriteEditor.hidden && action !== 'host-favorite' && !favoriteEditor.contains(event.target)) {
+                        setFavoriteOpen(false, event.target === drawer.firstElementChild);
+                        if (event.target === drawer.firstElementChild) return;
+                    }
+                    if (action === 'host-close') setDrawer(false);
+                    if (action === 'host-toggle-more') {
+                        showMoreFields(true);
+                        moreFieldsBody.querySelector('input, select')?.focus();
+                    }
+                    if (action === 'host-apply') {
+                        if (syncRanges() && apply(draft)) setDrawer(false);
+                    }
+                    if (action === 'host-clear') {
+                        draft = { values: new Map(), ips: [], enabledOnly: true };
+                        drawDraft();
+                    }
+                    if (action === 'host-favorite' && (!favoriteEditor.hidden || syncRanges())) {
+                        setFavoriteOpen(favoriteEditor.hidden, true);
+                    }
+                    if (action === 'host-favorite-cancel') setFavoriteOpen(false, true);
+                });
+                fieldsBody.addEventListener('change', updateDraft);
+                fieldsBody.addEventListener('input', event => {
+                    const field = event.target.dataset.range;
+                    if (!field) return;
+                    const [min, max] = rangeKeys(field).map(key => byId(`host-value-${key}`));
+                    max.setCustomValidity('');
+                    for (const input of [min, max]) {
+                        const value = input.valueAsNumber;
+                        if (Number.isFinite(value)) draft.values.set(input.dataset.field, String(value));
+                        else draft.values.delete(input.dataset.field);
+                    }
+                });
+                draftIp.addEventListener('input', () => { draft.ips = parseIPs(draftIp.value); });
+                favoriteEditor.addEventListener('submit', event => {
+                    event.preventDefault();
+                    saveFavorite();
+                });
+                favoriteSelect.addEventListener('change', () => {
+                    const favorite = favoriteSelect.value;
+                    if (favorite === '') return;
+                    const item = favorites[Number(favorite)];
+                    draft = { ...item, values: new Map(item.values) };
+                    setFavoriteOpen(false);
+                    drawDraft(favorite);
+                });
+                favoriteName.addEventListener('input', () => favoriteName.setCustomValidity(''));
+                drawer.addEventListener('keydown', event => {
+                    if (event.key === 'Escape') {
+                        event.preventDefault();
+                        if (favoriteEditor.hidden) setDrawer(false);
+                        else setFavoriteOpen(false, true);
+                    } else if (event.key === 'Tab') {
+                        const focusable = [...drawer.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled)')]
+                            .filter(control => !control.closest('[hidden]'));
+                        const edge = event.shiftKey ? focusable[0] : focusable.at(-1);
+                        if (document.activeElement === edge) {
+                            event.preventDefault();
+                            (event.shiftKey ? focusable.at(-1) : focusable[0]).focus();
+                        }
+                    }
+                });
+                document.addEventListener('click', event => {
+                    view.querySelectorAll('details[open]').forEach(menu => {
+                        if (!event.composedPath().includes(menu)) menu.open = false;
+                    });
+                });
+                if (boardMode) {
+                    trigger.addEventListener('click', () => setDrawer(true));
+                    return { state: active, apply };
+                }
+                byId('board').hidden = true;
+                view.hidden = false;
+                const boardTab = byId('board-tab');
+                boardTab.href = params.has('back') ? `#board?${params.get('back')}` : '#board';
+                boardTab.classList.remove('is-active');
+                boardTab.removeAttribute('aria-current');
+                byId('host-tab').classList.add('is-active');
+                byId('host-tab').setAttribute('aria-current', 'page');
+                window.addEventListener('resize', fitTags);
+                apply(active);
+            }
+
+            window.addEventListener('hashchange', () => location.reload());
+            const [route, query] = location.hash.slice(1).split('?', 2);
+            const params = new URLSearchParams(query);
+            if (route === 'hosts') {
+                initSearchView(params);
+                return;
+            }
+
+            let selected;
+            let currentRows;
+            const tags = document.getElementById('filter-tags');
+            const trigger = document.getElementById('filter-trigger');
+            const appliedFilters = document.getElementById('board-applied-filters');
+            const overflow = document.getElementById('board-filter-overflow');
+            const moreTrigger = overflow.firstElementChild;
+            const moreTags = overflow.lastElementChild;
+            const clearFilters = document.getElementById('board-clear-filters');
+            const statsScope = document.getElementById('stats-scope');
+            const summaryHeading = document.getElementById('summary-heading');
+            const summaryDimension = document.getElementById('summary-dimension');
+            const summaryRows = document.getElementById('summary-rows');
+            const summaryTotals = document.getElementById('summary-totals');
+            const summaryTable = document.getElementById('summary-table');
+            const flowPeriod = document.getElementById('flow-period');
+            const flowCoverage = document.getElementById('flow-coverage');
+            const initialPeriod = params.get('flowPeriod');
+            if ([...flowPeriod.options].some(option => option.value === initialPeriod)) flowPeriod.value = initialPeriod;
+            const totalGroup = '__total__';
+            const dimButtons = document.querySelectorAll('[data-dimension]');
+            const metricLabels = {
+                total: '主机总数', available: '可申领', inbound: '入池', outbound: '出池', net: '净增减',
+                ...Object.fromEntries(durations.map(days => [days, `闲置 > ${days} 天`])),
+            };
+            const metricLabel = name => metricLabels[name] ?? name;
+            const columnSchema = {
+                stock: { label: '当前库存', names: summaryMetrics, defaultVisible: true },
+                flow: { label: '进出统计', names: ['net', 'inbound', 'outbound'], defaultVisible: true },
+                inbound: { label: '入池来源', names: flowTypes.inbound, defaultVisible: false },
+                outbound: { label: '出池去向', names: flowTypes.outbound, defaultVisible: false },
+            };
+            const settingsHeading = document.getElementById('settings-heading');
+            const columnKey = `dbm.inventory-board.columns.v1:${document.querySelector('.app-shell__user').textContent.trim()}`;
+            // 兼容已保存的列显隐、顺序及下钻返回时的排序字段。
+            const legacyColumns = new Map([
+                ['available90', String(longIdle)],
+                ['业务归还', '归还'],
+                ['其他池回流', '其他池转入'],
+                ['其他移出', '其他'],
+            ]);
+            const currentColumn = name => legacyColumns.get(name) ?? flowCategory.get(name) ?? name;
+            const columnOpen = document.getElementById('column-open');
+            const columnDialog = document.getElementById('column-settings');
+            const columnTabs = columnDialog.querySelectorAll('[role="tab"]');
+            const columnSearch = document.getElementById('column-search');
+            const columnFixed = document.getElementById('column-fixed');
+            const columnEmpty = document.getElementById('column-empty');
+            const columnAll = checkbox('全选', 'column-select-all');
+            columnAll.control.append('全选');
+            document.getElementById('column-all').append(columnAll.control);
+            const appearanceInputs = columnDialog.querySelectorAll('input[type="radio"]');
+            const columnGroups = document.getElementById('column-groups');
+            const columnSave = document.getElementById('column-save');
+            const columnStatus = document.getElementById('column-status');
+            const columnActions = document.getElementById('column-actions');
+            const columnDiscard = document.getElementById('column-discard');
+            let columnSettings = readColumns();
+            let visibleColumns = [];
+            renderColumnHeaders();
+            const presetDimension = params.get('dimension');
+            let dimension = dimensions.includes(presetDimension) ? presetDimension : 'db';
+            let orderBy = currentColumn(params.get('orderBy'));
+            let order = params.get('order') === 'ascending' ? 'ascending' : 'descending';
+
+            function readColumns() {
+                let saved;
+                try { saved = JSON.parse(localStorage.getItem(columnKey)); }
+                catch { saved = null; }
+                for (const { name, value } of appearanceInputs) {
+                    if (value === (saved?.[name] ?? 'medium')) summaryTable.dataset[name] = value;
+                }
+                const settings = Object.fromEntries(Object.entries(columnSchema).map(([key, { names, defaultVisible }]) => {
+                    const items = Array.isArray(saved?.[key]) ? saved[key] : [];
+                    const known = new Map();
+                    for (const item of items) {
+                        const name = currentColumn(item?.name);
+                        // 合并列沿用首次出现的位置，原列任一可见即显示。
+                        if (names.includes(name)) known.set(name, known.get(name) === true || item.visible === true);
+                    }
+                    // 旧版保存显隐时也会写入默认顺序。只迁移这一种顺序，保留用户后续的拖拽结果。
+                    const legacyFlowOrder = key === 'flow' && saved?.flowOrderVersion == null
+                        && [...known.keys()].join(',') === 'inbound,outbound,net';
+                    for (const name of names) if (!known.has(name)) known.set(name, defaultVisible);
+                    const orderedNames = legacyFlowOrder ? names : [...known.keys()];
+                    return [key, orderedNames.map(name => ({ name, visible: known.get(name) }))];
+                }));
+                if (!Object.values(settings).flat().some(item => item.visible)) {
+                    for (const item of [...settings.stock, ...settings.flow]) item.visible = true;
+                }
+                return settings;
+            }
+
+            function renderColumnHeaders() {
+                summaryTable.querySelectorAll('colgroup[data-section], thead [data-section]').forEach(node => node.remove());
+                summaryHeading.rows[1].replaceChildren(settingsHeading);
+                visibleColumns = [];
+                // 列设置按来源、去向分别勾选和排序，表头将两类明细归入进出统计。
+                const { stock, flow, inbound, outbound } = columnSettings;
+                const sections = Object.entries({ stock, flow: [...flow, ...inbound, ...outbound] })
+                    .map(([key, items]) => [key, items.filter(item => item.visible)])
+                    .filter(([, items]) => items.length);
+                for (const [key, visible] of sections) {
+                    const group = document.createElement('colgroup');
+                    // 末组覆盖第二行的列设置入口，首行不再单独占位。
+                    group.span = visible.length + (key === sections.at(-1)[0] ? 1 : 0);
+                    group.dataset.section = key;
+                    summaryHeading.before(group);
+                    const unit = key === 'stock' ? '台' : '台次';
+                    const title = element('th', 'ui-table__cell ui-table__cell--group', `${columnSchema[key].label}（${unit}）`);
+                    const divider = visibleColumns.length > 0;
+                    title.classList.toggle('summary-table__flow-start', divider);
+                    title.scope = 'colgroup';
+                    title.colSpan = group.span;
+                    title.dataset.section = key;
+                    summaryHeading.rows[0].append(title);
+                    visible.forEach(({ name }, index) => {
+                        const start = divider && index === 0;
+                        const header = element('th', 'ui-table__cell summary-table__number is-sortable');
+                        header.classList.toggle('summary-table__flow-start', start);
+                        header.dataset.prop = name;
+                        header.scope = 'col';
+                        const button = element('button', 'summary-table__sort', metricLabel(name));
+                        button.type = 'button';
+                        const direction = Object.keys(flowTypes).find(type => flowTypes[type].includes(name));
+                        if (direction) {
+                            button.prepend(direction === 'inbound' ? '+ ' : '− ');
+                            button.setAttribute('aria-label', `${columnSchema[direction].label}：${name}`);
+                        }
+                        const icon = element('span', 'ui-table__sort-icon', '↕');
+                        icon.setAttribute('aria-hidden', 'true');
+                        button.append(icon);
+                        header.append(button);
+                        settingsHeading.before(header);
+                        visibleColumns.push({ name, start, section: key });
+                    });
+                }
+            }
+
+            function matchingColumns(container) {
+                return [...container.querySelectorAll('[data-column]:not([hidden]) input')];
+            }
+
+            function syncCheckAll(all, items) {
+                const count = items.filter(input => input.checked).length;
+                all.disabled = !items.length;
+                all.checked = items.length > 0 && count === items.length;
+                all.indeterminate = count > 0 && count < items.length;
+            }
+
+            function filterColumns() {
+                const term = columnSearch.value.trim().toLowerCase();
+                columnFixed.hidden = !columnFixed.textContent.toLowerCase().includes(term);
+                for (const group of columnGroups.children) {
+                    const matchGroup = group.getAttribute('aria-label').includes(term);
+                    for (const row of group.querySelectorAll('[data-column]')) {
+                        row.hidden = !matchGroup && !row.textContent.toLowerCase().includes(term);
+                    }
+                    const matches = matchingColumns(group);
+                    group.hidden = !matches.length;
+                    syncCheckAll(group.querySelector('[data-action="column-all"]'), matches);
+                }
+                const matches = matchingColumns(columnGroups);
+                syncCheckAll(columnAll.input, matches);
+                columnAll.control.parentElement.hidden = !matches.length;
+                columnEmpty.hidden = matches.length > 0 || !columnFixed.hidden;
+            }
+
+            function columnGroup(key, items) {
+                const group = element('section', 'column-settings__group');
+                group.dataset.group = key;
+                const label = columnSchema[key].label;
+                group.setAttribute('aria-label', label);
+                const heading = element('div', 'column-settings__heading');
+                const all = checkbox(`全选${label}`, 'column-all');
+                all.control.append(label);
+                heading.append(all.control);
+                group.append(heading);
+                for (const { name, visible } of items) {
+                    const row = element('div', 'column-settings__item');
+                    row.dataset.column = name;
+                    const grip = element('span', 'column-settings__grip');
+                    grip.draggable = true;
+                    grip.setAttribute('aria-hidden', 'true');
+                    const caption = metricLabel(name);
+                    const choice = checkbox(caption, 'column-item', visible);
+                    choice.input.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+                    choice.control.append(caption);
+                    row.append(choice.control, grip);
+                    group.append(row);
+                }
+                return group;
+            }
+
+            function selectColumnTab(tab) {
+                for (const item of columnTabs) {
+                    const active = item === tab;
+                    item.classList.toggle('is-active', active);
+                    item.setAttribute('aria-selected', String(active));
+                    item.tabIndex = active ? 0 : -1;
+                    document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+                }
+            }
+            for (const tab of columnTabs) {
+                tab.addEventListener('click', () => selectColumnTab(tab));
+                tab.addEventListener('keydown', event => {
+                    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                    event.preventDefault();
+                    const next = tab === columnTabs[0] ? columnTabs[1] : columnTabs[0];
+                    selectColumnTab(next);
+                    next.focus();
+                });
+            }
+
+            function positionColumnSettings() {
+                if (!columnDialog.matches(':popover-open')) return;
+                const anchor = columnOpen.getBoundingClientRect();
+                const gap = 8;
+                const left = Math.min(anchor.left, innerWidth) - columnDialog.offsetWidth - gap;
+                // 两个页签共用同一锚点，切换时保持页签位置不变。
+                const top = Math.min(anchor.top, innerHeight - parseFloat(getComputedStyle(columnDialog).maxHeight) - gap);
+                columnDialog.style.left = `${Math.max(gap, left)}px`;
+                columnDialog.style.top = `${Math.max(gap, top)}px`;
+            }
+            window.addEventListener('resize', positionColumnSettings);
+            document.addEventListener('scroll', event => {
+                if (!columnDialog.contains(event.target)) positionColumnSettings();
+            }, true);
+
+            function confirmDiscard(show) {
+                columnDialog.querySelector('.ui-tabs').inert = show;
+                columnActions.hidden = show;
+                columnDiscard.hidden = !show;
+                if (show) document.getElementById('column-continue').focus();
+            }
+
+            function closeColumnSettings(restoreFocus = true) {
+                columnDialog.hidePopover();
+                columnOpen.setAttribute('aria-expanded', 'false');
+                if (restoreFocus) columnOpen.focus({ preventScroll: true });
+            }
+            function requestClose() {
+                if (columnSave.disabled) closeColumnSettings();
+                else if (columnDiscard.hidden) confirmDiscard(true);
+                else {
+                    confirmDiscard(false);
+                    columnSave.focus();
+                }
+            }
+            columnOpen.addEventListener('click', () => {
+                if (columnDialog.matches(':popover-open')) return requestClose();
+                const fixed = checkbox(summaryDimension.textContent, 'column-fixed', true);
+                fixed.input.disabled = true;
+                fixed.control.append(summaryDimension.textContent);
+                columnFixed.replaceChildren(fixed.control);
+                columnGroups.replaceChildren(...Object.entries(columnSettings).map(([key, items]) => columnGroup(key, items)));
+                for (const input of appearanceInputs) {
+                    input.checked = input.value === (summaryTable.dataset[input.name] ?? 'medium');
+                }
+                selectColumnTab(columnTabs[0]);
+                columnSearch.value = '';
+                filterColumns();
+                columnSave.disabled = true;
+                columnStatus.textContent = '';
+                confirmDiscard(false);
+                columnDialog.showPopover();
+                columnOpen.setAttribute('aria-expanded', 'true');
+                columnDialog.querySelector('.column-settings__list').scrollTop = 0;
+                positionColumnSettings();
+                columnTabs[0].focus({ preventScroll: true });
+            });
+            document.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || !columnDialog.matches(':popover-open')) return;
+                event.preventDefault();
+                requestClose();
+            });
+            document.addEventListener('click', event => {
+                if (!columnDialog.matches(':popover-open') || columnDialog.contains(event.target) || columnOpen.contains(event.target)) return;
+                if (columnSave.disabled) return closeColumnSettings(false);
+                event.preventDefault();
+                event.stopPropagation();
+                confirmDiscard(true);
+            }, true);
+            document.getElementById('column-continue').addEventListener('click', () => {
+                confirmDiscard(false);
+                columnSave.focus();
+            });
+            document.getElementById('column-cancel').addEventListener('click', () => closeColumnSettings());
+            document.getElementById('column-leave').addEventListener('click', () => closeColumnSettings());
+            columnSearch.addEventListener('input', () => {
+                filterColumns();
+                columnDialog.querySelector('.column-settings__list').scrollTop = 0;
+            });
+            columnDialog.addEventListener('change', ({ target }) => {
+                if (target === columnSearch) return;
+                if (target === columnAll.input || target.dataset.action === 'column-all') {
+                    const scope = target.closest('[data-group]') || columnGroups;
+                    matchingColumns(scope).forEach(input => { input.checked = target.checked; });
+                }
+                filterColumns();
+                columnStatus.textContent = '';
+                columnSave.disabled = false;
+            });
+
+            function moveColumn(row, before) {
+                if (before === row || before === row.nextElementSibling) return;
+                row.parentElement.insertBefore(row, before);
+                columnSave.disabled = false;
+            }
+            columnGroups.addEventListener('keydown', event => {
+                if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                const row = event.target.closest('[data-column]');
+                if (!row) return;
+                event.preventDefault();
+                const rows = matchingColumns(row.parentElement);
+                const up = event.key === 'ArrowUp';
+                const neighbor = rows[rows.indexOf(event.target) + (up ? -1 : 1)]?.closest('[data-column]');
+                if (!neighbor) return;
+                moveColumn(row, up ? neighbor : neighbor.nextElementSibling);
+                event.target.focus();
+            });
+            let draggedColumn = null;
+            function clearDropHint() {
+                columnGroups.querySelectorAll('.is-target, .is-after').forEach(row => row.classList.remove('is-target', 'is-after'));
+            }
+            columnGroups.addEventListener('dragstart', event => {
+                draggedColumn = event.target.closest('[data-column]');
+                if (!draggedColumn) return;
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', draggedColumn.dataset.column);
+            });
+            columnGroups.addEventListener('dragover', event => {
+                const row = event.target.closest('[data-column]');
+                clearDropHint();
+                if (!draggedColumn || !row || row === draggedColumn || row.parentElement !== draggedColumn.parentElement) return;
+                event.preventDefault();
+                const rect = row.getBoundingClientRect();
+                row.classList.add(event.clientY < rect.top + rect.height / 2 ? 'is-target' : 'is-after');
+            });
+            columnGroups.addEventListener('drop', event => {
+                const row = event.target.closest('[data-column]');
+                if (!draggedColumn || !row || row.parentElement !== draggedColumn.parentElement) return;
+                event.preventDefault();
+                moveColumn(draggedColumn, row.classList.contains('is-after') ? row.nextElementSibling : row);
+                clearDropHint();
+                draggedColumn = null;
+            });
+            columnGroups.addEventListener('dragend', () => {
+                clearDropHint();
+                draggedColumn = null;
+            });
+            columnSave.addEventListener('click', () => {
+                if (!columnGroups.querySelector('[data-action="column-item"]:checked')) {
+                    selectColumnTab(columnTabs[0]);
+                    columnStatus.textContent = '请至少选择一列指标';
+                    return;
+                }
+                const next = Object.fromEntries([...columnGroups.children].map(group => [
+                    group.dataset.group, [...group.querySelectorAll('[data-column]')].map(row => ({
+                        name: row.dataset.column, visible: row.querySelector('input').checked,
+                    })),
+                ]));
+                const appearance = Object.fromEntries([...appearanceInputs].filter(input => input.checked)
+                    .map(input => [input.name, input.value]));
+                try { localStorage.setItem(columnKey, JSON.stringify({ ...next, ...appearance, flowOrderVersion: 2 })); }
+                catch {
+                    columnStatus.textContent = '无法保存列设置，请检查浏览器存储权限。';
+                    return;
+                }
+                columnSettings = next;
+                Object.assign(summaryTable.dataset, appearance);
+                renderColumnHeaders();
+                renderSummary(currentRows);
+                closeColumnSettings();
+            });
+
+            const emptyCounts = () => Object.fromEntries(summaryMetrics.map(metric => [metric, 0]));
+            const idlePercent = (count, available) => available ? `${(count / available * 100).toFixed(1)}%` : '--';
+            const filterParams = () => new URLSearchParams([
+                ...selected.values, ...(selected.ips.length ? [['ip', selected.ips.join(',')]] : []),
+            ]);
+            function boardParams() {
+                const params = filterParams();
+                params.set('dimension', dimension);
+                params.set('orderBy', orderBy);
+                params.set('order', order);
+                params.set('flowPeriod', flowPeriod.value);
+                return params;
+            }
+
+            function countHost(counts, host) {
+                counts.total++;
+                if (host.status === availableStatus) {
+                    counts.available++;
+                    for (const threshold of durations) {
+                        if (host.days > threshold) counts[threshold]++;
+                    }
+                }
+                return counts;
+            }
+
+            function drilldownLink(group, metric, count) {
+                const link = element('a', 'summary-table__count', count);
+                const idle = durations.includes(Number(metric)) ? metric : null;
+                const caption = idle ? `可申领闲置 > ${idle} 天` : (metric === 'available' ? '可申领' : '主机总数');
+                link.setAttribute('aria-label', `查看${optionLabel(group)}：${caption} ${count} 台`);
+                const url = new URL(location.href);
+                const query = filterParams();
+                query.set('back', boardParams());
+                query.set(dimension, group);
+                if (metric === 'available' || idle) query.set('status', 'available');
+                if (idle) query.set('idle', idle);
+                url.hash = `hosts?${query}`;
+                link.href = url;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                return link;
+            }
+
+            function emptyRow(columns, text) {
+                const row = element('tr');
+                const cell = element('td', 'ui-table__cell summary-table__empty');
+                const message = element('span', '', text);
+                message.setAttribute('role', 'status');
+                cell.colSpan = columns;
+                cell.append(message);
+                row.append(cell);
+                return row;
+            }
+
+            function groupSummary(rows) {
+                const { complete, events } = flowHistory(Number(flowPeriod.value));
+                const emptyGroup = () => ({
+                    ...emptyCounts(),
+                    reasons: new Map(Object.values(flowTypes).flat().map(reason => [reason, complete ? 0 : null])),
+                });
+                const groups = new Map();
+                const totals = emptyGroup();
+                function groupFor(record) {
+                    const name = fieldValue(record, dimension);
+                    if (!groups.has(name)) groups.set(name, emptyGroup());
+                    return groups.get(name);
+                }
+                for (const host of rows) {
+                    countHost(groupFor(host), host);
+                    countHost(totals, host);
+                }
+                // 历史事件按当时属性分组，保留本期有进出、当前库存为零的组。
+                const matchHistorical = matchSearch(selected, true);
+                for (const event of events) {
+                    const match = matchHistorical(event);
+                    if (match === false) continue;
+                    const category = flowCategory.get(event.reason);
+                    for (const { reasons } of [totals, groupFor(event)]) {
+                        const count = reasons.get(category);
+                        if (match === null) reasons.set(category, null);
+                        else if (count !== null) reasons.set(category, count + 1);
+                    }
+                }
+                for (const counts of [totals, ...groups.values()]) {
+                    const sum = keys => keys.some(key => counts.reasons.get(key) === null)
+                        ? null : keys.reduce((total, key) => total + counts.reasons.get(key), 0);
+                    counts.inbound = sum(flowTypes.inbound);
+                    counts.outbound = sum(flowTypes.outbound);
+                    counts.net = counts.inbound === null || counts.outbound === null ? null : counts.inbound - counts.outbound;
+                }
+                return { groups, totals, complete };
+            }
+
+            const metricValue = (counts, metric) => counts.reasons.has(metric) ? counts.reasons.get(metric) : counts[metric];
+
+            function summaryLine(name, counts) {
+                const isTotal = name === totalGroup;
+                const row = element('tr', 'ui-table__row');
+                row.dataset.flowGroup = name;
+                const heading = element('th', 'ui-table__cell summary-table__group', isTotal ? '合计' : optionLabel(name));
+                heading.scope = 'row';
+                row.append(heading);
+                for (const { name: metric, start, section } of visibleColumns) {
+                    const cell = element('td', 'ui-table__cell summary-table__number');
+                    const count = metricValue(counts, metric);
+                    cell.classList.toggle('summary-table__flow-start', start);
+                    if (section === 'stock') {
+                        if (count && !isTotal) cell.append(drilldownLink(name, metric, count));
+                        else cell.textContent = count;
+                        if (durations.includes(Number(metric))) {
+                            cell.append(element('span', 'summary-table__percent', ` (${idlePercent(count, counts.available)})`));
+                        }
+                    } else if (metric === 'net') {
+                        cell.textContent = count === null ? '--' : count > 0 ? `+${count}` : count < 0 ? `−${-count}` : '0';
+                        cell.dataset.direction = count > 0 ? 'positive' : count < 0 ? 'negative' : 'neutral';
+                    } else {
+                        cell.textContent = count ?? '--';
+                    }
+                    row.append(cell);
+                }
+                const spacer = element('td', 'ui-table__cell summary-table__spacer');
+                spacer.setAttribute('aria-hidden', 'true');
+                row.append(spacer);
+                return row;
+            }
+
+            function renderSummary(rows) {
+                summaryDimension.textContent = fields[dimension];
+                for (const button of dimButtons) {
+                    const active = button.dataset.dimension === dimension;
+                    button.classList.toggle('is-active', active);
+                    button.setAttribute('aria-pressed', String(active));
+                }
+                const sortHeaders = [...summaryHeading.querySelectorAll('[data-prop]')];
+                if (!sortHeaders.some(header => header.dataset.prop === orderBy)) {
+                    orderBy = visibleColumns.some(column => column.name === '30') ? '30' : visibleColumns[0].name;
+                    order = 'descending';
+                }
+                for (const header of sortHeaders) {
+                    const active = header.dataset.prop === orderBy;
+                    if (active) header.setAttribute('aria-sort', order);
+                    else header.removeAttribute('aria-sort');
+                    header.querySelector('.ui-table__sort-icon').textContent =
+                        active ? (order === 'ascending' ? '↑' : '↓') : '↕';
+                }
+
+                const { groups, totals, complete } = groupSummary(rows);
+                flowCoverage.hidden = complete;
+                document.getElementById('host-tab').href = `#hosts?${new URLSearchParams({ back: boardParams() })}`;
+                if (!groups.size) {
+                    const message = complete ? '当前条件下无库存及进出记录' : '当前条件下无库存，进出数据不完整';
+                    summaryRows.replaceChildren(emptyRow(sortHeaders.length + 2, message));
+                    summaryTotals.replaceChildren();
+                    return;
+                }
+                const direction = order === 'ascending' ? 1 : -1;
+                const entries = [...groups].sort(([name, counts], [otherName, otherCounts]) => {
+                    const left = metricValue(counts, orderBy);
+                    const right = metricValue(otherCounts, orderBy);
+                    if ((left === null) !== (right === null)) return left === null ? 1 : -1;
+                    return direction * (left - right) ||
+                        optionLabel(name).localeCompare(optionLabel(otherName), 'zh-CN');
+                });
+                summaryRows.replaceChildren(...entries.map(([name, counts]) => summaryLine(name, counts)));
+                summaryTotals.replaceChildren(summaryLine(totalGroup, totals));
+            }
+
+            function fitScopeTags() {
+                overflow.open = false;
+                overflow.hidden = true;
+                moreTags.replaceChildren();
+                if (appliedFilters.hidden) return;
+                const pills = [...tags.children];
+                pills.forEach(pill => { pill.hidden = false; });
+                const fits = last => !last || last.getBoundingClientRect().right <= tags.getBoundingClientRect().right + 1;
+                if (fits(pills.at(-1))) return;
+                overflow.hidden = false;
+                let visible = pills.length;
+                do {
+                    pills[--visible].hidden = true;
+                    moreTrigger.textContent = `+${pills.length - visible}`;
+                } while (visible && !fits(pills[visible - 1]));
+                moreTrigger.setAttribute('aria-label', `查看其余 ${pills.length - visible} 项统计条件`);
+                moreTags.replaceChildren(...pills.slice(visible).map(pill => {
+                    const copy = pill.cloneNode(true);
+                    copy.hidden = false;
+                    return copy;
+                }));
+            }
+
+            function refresh() {
+                const hasConditions = selected.values.size > 0 || selected.ips.length > 0;
+                const scope = hasConditions ? '统计范围：' : '统计范围：全部';
+                if (statsScope.textContent !== scope) statsScope.textContent = scope;
+                appliedFilters.hidden = !hasConditions;
+                clearFilters.hidden = !hasConditions;
+                tags.replaceChildren(...conditionTags(selected));
+                fitScopeTags();
+                const counts = currentRows.reduce(countHost, emptyCounts());
+                document.querySelector('[data-count="total"]').textContent = counts.total;
+                document.querySelector('[data-count="available"]').textContent = counts.available;
+                for (const threshold of durations) {
+                    const node = document.querySelector(`[data-count="${threshold}"]`);
+                    node.textContent = counts[threshold];
+                    node.nextElementSibling.textContent = idlePercent(counts[threshold], counts.available);
+                }
+                renderSummary(currentRows);
+            }
+
+            const search = initSearchView(params, {
+                boardMode: true,
+                onBoardQuery(next, rows) {
+                    selected = next;
+                    currentRows = rows;
+                    refresh();
+                },
+            });
+            appliedFilters.addEventListener('click', event => {
+                const button = event.target.closest('[data-remove]');
+                if (!button) return;
+                const field = button.dataset.remove;
+                const wasInMore = moreTags.contains(button);
+                const next = { ...selected, values: new Map(selected.values) };
+                if (field === 'ip') next.ips = [];
+                else keyGroup(field).forEach(key => next.values.delete(key));
+                if (!search.apply(next)) return;
+                if (wasInMore && !overflow.hidden) {
+                    overflow.open = true;
+                    (moreTags.querySelector('[data-remove]') || moreTrigger).focus();
+                } else {
+                    (tags.querySelector('.ui-condition-filter__tag:not([hidden]) [data-remove]') ||
+                        (overflow.hidden ? trigger : moreTrigger)).focus();
+                }
+            });
+            clearFilters.addEventListener('click', () => {
+                if (search.apply({ ...selected, ips: [], values: new Map() })) trigger.focus();
+            });
+            document.addEventListener('click', event => {
+                appliedFilters.querySelectorAll('details[open]').forEach(details => {
+                    if (!event.composedPath().includes(details)) details.open = false;
+                });
+            });
+            appliedFilters.addEventListener('keydown', event => {
+                if (event.key !== 'Escape') return;
+                const openDetails = event.target.closest('details[open]');
+                if (!openDetails) return;
+                event.preventDefault();
+                openDetails.open = false;
+                openDetails.firstElementChild.focus();
+            });
+            window.addEventListener('resize', fitScopeTags);
+
+            document.getElementById('dimension-switch').addEventListener('click', event => {
+                const button = event.target.closest('[data-dimension]');
+                if (button && button.dataset.dimension !== dimension) {
+                    dimension = button.dataset.dimension;
+                    renderSummary(currentRows);
+                }
+            });
+            summaryHeading.addEventListener('click', event => {
+                const header = event.target.closest('.summary-table__sort')?.closest('[data-prop]');
+                if (!header) return;
+                const metric = header.dataset.prop;
+                order = metric === orderBy && order === 'descending' ? 'ascending' : 'descending';
+                orderBy = metric;
+                renderSummary(currentRows);
+            });
+            flowPeriod.addEventListener('change', () => renderSummary(currentRows));
+            search.apply(search.state);
+        })();
+    </script>
+</body>
+</html>
