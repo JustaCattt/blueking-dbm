@@ -524,10 +524,15 @@
       }
       // 鉴权和提交使用同一份已校验快照，避免等待接口时修改集群造成检查对象与提交对象不一致。
       const snapshot = _.cloneDeep(formData);
-      const resourceIds = [
-        ...new Set(snapshot.tableData.flatMap((row) => [row.source_cluster.id, row.target_cluster.id])),
-      ];
-      const resources = resourceIds.map((resourceId) => ({ id: String(resourceId), type: 'mysql' }));
+      const resources = _.uniqBy(
+        snapshot.tableData.flatMap((row) =>
+          [row.source_cluster, row.target_cluster].map((cluster) => ({
+            id: String(cluster.id),
+            type: cluster.db_type,
+          })),
+        ),
+        (resource) => `${resource.type}:${resource.id}`,
+      );
       const actionIds = [DTS_MIGRATE_HETERO_ACTION_ID];
       const allowedList = await checkAuthAllowed({ action_ids: actionIds, resources });
       // 结果按动作返回，只查了一个动作，非空且全部放行才算有权限
