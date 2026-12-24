@@ -74,11 +74,17 @@
   };
   watch(
     () => props.value.join(','),
-    async (ids) => {
+    async (_ids, _previousIds, onCleanup) => {
+      const loadedIds = new Set(options.value.map((item) => String(item.id)));
+      const ids = props.value.filter((id) => !loadedIds.has(id)).join(',');
       if (!ids) return;
+      let active = true;
+      onCleanup(() => { active = false; });
       try {
         const data = await listTag({ ids, type: 'resource' });
-        options.value = [...new Map([...options.value, ...data.results].map((item) => [item.id, item])).values()];
+        if (!active) return;
+        const selected = data.results.filter((item) => props.value.includes(String(item.id)));
+        options.value = [...new Map([...options.value, ...selected].map((item) => [item.id, item])).values()];
       } catch {
         // 回显失败不清空已选 ID。
       }

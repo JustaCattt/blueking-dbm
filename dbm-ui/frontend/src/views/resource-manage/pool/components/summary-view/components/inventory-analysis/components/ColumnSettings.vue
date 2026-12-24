@@ -70,7 +70,7 @@
                   @end="syncOrder">
                   <template #item="{ element: field }">
                     <div
-                      v-show="group.fields.some((item) => item.field === field.field)"
+                      v-show="group.fieldKeys.has(field.field)"
                       class="inventory-settings-item">
                       <BkCheckbox
                         :model-value="!draft.hidden.includes(field.field)"
@@ -184,12 +184,12 @@
   const filteredGroups = computed(() => {
     const word = keyword.value.trim().toLowerCase();
     return props.groups
-      .map((group) => ({
-        ...group,
-        fields: group.fields.filter(
+      .map((group) => {
+        const fields = (groupOrders.value[group.key] || group.fields).filter(
           (field) => group.label.toLowerCase().includes(word) || field.label.toLowerCase().includes(word),
-        ),
-      }))
+        );
+        return { ...group, fieldKeys: new Set(fields.map((field) => field.field)), fields };
+      })
       .filter((group) => group.fields.length);
   });
   const allFields = computed(() => filteredGroups.value.flatMap((group) => group.fields));
@@ -226,14 +226,15 @@
     keyword.value = '';
     activeTab.value = 'fields';
     draft.value = { ...props.value, hidden: [...props.value.hidden], order: [...props.value.order] };
+    const fieldOrder = new Map(props.value.order.map((field, index) => [field, index]));
     groupOrders.value = Object.fromEntries(
       props.groups.map((group) => [
         group.key,
-        [...group.fields].sort((left, right) => {
-          const index = (field: string) =>
-            props.value.order.includes(field) ? props.value.order.indexOf(field) : props.value.order.length;
-          return index(left.field) - index(right.field);
-        }),
+        [...group.fields].sort(
+          (left, right) =>
+            (fieldOrder.get(left.field) ?? props.value.order.length) -
+            (fieldOrder.get(right.field) ?? props.value.order.length),
+        ),
       ]),
     );
     snapshot.value = JSON.stringify(draft.value);
@@ -249,6 +250,10 @@
   };
   const confirm = () => {
     if (!hasVisibleMetric.value) return;
+    if (!isDirty.value) {
+      close();
+      return;
+    }
     syncOrder();
     emits('confirm', {
       ...draft.value,
@@ -270,31 +275,80 @@
   }
 
   .inventory-column-settings {
+    display: flex;
     width: 360px;
+    max-height: 500px;
+    overflow: hidden;
     font-size: 12px;
+    font-weight: normal;
     color: #63656e;
+    text-align: left;
+    white-space: normal;
+    border-radius: 2px;
+    flex-direction: column;
+
+    .bk-tab {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .bk-tab-header {
+      height: 42px;
+      border: none;
+      flex-shrink: 0;
+    }
+
+    .bk-tab-header-nav {
+      flex: 1;
+      margin-bottom: 0;
+      border: none;
+    }
+
+    .bk-tab-header-item {
+      flex: 1;
+      height: 42px;
+      color: #63656e;
+      background: #f0f1f5;
+      border: none;
+
+      &.bk-tab-header--active {
+        color: #3a84ff;
+        background: #fff;
+      }
+    }
+
+    .bk-checkbox {
+      font-size: 12px;
+      justify-content: flex-start;
+    }
 
     .bk-tab-content {
-      min-height: 384px;
+      max-height: 360px;
+      min-height: 220px;
       padding: 16px 0 0;
+      overflow-y: auto;
       box-sizing: border-box;
     }
 
     .inventory-settings-search {
-      width: auto;
-      margin: 0 16px 16px;
+      width: calc(100% - 32px);
+      margin: 0 16px 8px;
+      border-color: #dcdee5;
+      border-width: 0 0 1px;
+      border-radius: 0;
     }
 
     .inventory-settings-fields {
-      height: 320px;
       padding: 0 16px 16px;
-      overflow-y: auto;
       box-sizing: border-box;
 
       > .bk-checkbox {
         display: flex;
+        width: 100%;
         min-height: 32px;
         align-items: center;
+        justify-content: flex-start;
+        justify-self: start;
       }
     }
 
@@ -311,9 +365,12 @@
 
       > .bk-checkbox {
         display: flex;
+        width: 100%;
         min-height: 32px;
         font-weight: bold;
         align-items: center;
+        justify-content: flex-start;
+        justify-self: start;
       }
     }
 
@@ -352,6 +409,7 @@
       border-top: 1px solid #dcdee5;
       justify-content: flex-end;
       flex-wrap: wrap;
+      flex-shrink: 0;
       gap: 8px;
 
       > .bk-button {

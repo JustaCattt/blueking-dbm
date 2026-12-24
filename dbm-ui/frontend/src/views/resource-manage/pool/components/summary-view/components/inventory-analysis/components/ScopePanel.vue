@@ -27,20 +27,17 @@
         ref="extraFieldsRef"
         class="inventory-scope-fields">
         <div
-          data-search-field="labels"
-          tabindex="-1">
-          <div class="inventory-scope-label">{{ t('标签') }}</div>
-          <Labels
-            :value="arrayValue('labels')"
-            @change="(value: string[]) => handleExtraChange('labels', value)" />
-        </div>
-        <div
           v-for="item in extraFields"
           :key="item.name"
           :data-search-field="item.name"
           tabindex="-1">
           <div class="inventory-scope-label">{{ item.label }}</div>
+          <Labels
+            v-if="item.name === 'labels'"
+            :value="arrayValue(item.name)"
+            @change="(value: string[]) => handleExtraChange(item.name, value)" />
           <DbTagInput
+            v-else
             mode="free-input"
             :model-value="arrayValue(item.name)"
             multiple
@@ -84,6 +81,7 @@
     }),
   );
   const extraFields = computed<{ label: string; name: ExtraField }[]>(() => [
+    { label: t('标签'), name: 'labels' },
     { label: t('云地域'), name: 'bk_cloud_region' },
     { label: t('云可用区'), name: 'bk_cloud_zone_list' },
     { label: t('可用区名称'), name: 'subzones' },
@@ -92,9 +90,9 @@
   watch(isShow, (value) => {
     if (value) {
       extraDraft.value = Object.fromEntries(
-        (['labels', 'bk_cloud_region', 'bk_cloud_zone_list', 'subzones'] as const)
-          .filter((name) => props.value[name] !== undefined)
-          .map((name) => [name, props.value[name]]),
+        extraFields.value
+          .filter(({ name }) => props.value[name] !== undefined)
+          .map(({ name }) => [name, props.value[name]]),
       );
     }
   });
